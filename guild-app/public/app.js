@@ -1,0 +1,620 @@
+import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
+
+// ---------- tiny helpers ----------
+const $app = document.getElementById('app');
+const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'help', channel: 'general', members: [], pushOn: false };
+
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+
+async function api(method, url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body instanceof Blob ? { 'Content-Type': body.type } : body ? { 'Content-Type': 'application/json' } : {},
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
+    });
+  } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && state.me) { state.me = null; render(); }
+    throw Object.assign(new Error(data.error), { code: data.error || String(res.status) });
+  }
+  return data;
+}
+
+let toastTimer;
+function toast(text, bad = false) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.className = bad ? 'show bad' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.className = ''), 3500);
+}
+// Runs an action and shows the server's reason if it fails.
+const act = (fn) => async (ev) => {
+  ev?.preventDefault?.();
+  const btn = ev?.submitter || (ev?.currentTarget instanceof HTMLButtonElement ? ev.currentTarget : null);
+  if (btn) btn.disabled = true;
+  try { await fn(ev); } catch (e) { toast(errorText(e.code || 'generic'), true); } finally { if (btn) btn.disabled = false; }
+};
+
+const isOfficer = () => state.me.role === 'leader' || state.me.role === 'officer';
+const fmtPower = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : n ? String(n) : '?');
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString(uiLang, { hour: '2-digit', minute: '2-digit' });
+const fmtDate = (ms) => new Date(ms).toLocaleString(uiLang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtLeft = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+
+function sheet(title, build) {
+  const dlg = h('dialog', { class: 'sheet' });
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.append(h('h2', {}, title), ...[build(close)].flat());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('cancel', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  return close;
+}
+const field = (label, input, hint) => h('label', { class: 'field' }, h('span', {}, label), input, hint && h('small', {}, hint));
+const chips = (name, options, selected) =>
+  h('div', { class: 'chips' }, options.map(([value, label]) =>
+    h('label', { class: 'chip' }, h('input', { type: 'radio', name, value: String(value), checked: value === selected }), h('span', {}, label))));
+
+// ---------- boot ----------
+async function boot() {
+  state.config = await api('GET', '/api/config');
+  document.title = `${state.config.guildShort} Ops`;
+  try { await loadMe(); } catch { state.me = null; }
+  const [tab, sub] = location.hash.slice(1).split('/');
+  if (['help', 'war', 'chat', 'guild'].includes(tab)) state.tab = tab;
+  if (sub) state.channel = sub;
+  render();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { location.hash = e.data.go.replace(/^\/?#?/, ''); } });
+  }
+}
+async function loadMe() {
+  const d = await api('GET', '/api/me');
+  Object.assign(state, { me: d.user, vapidKey: d.vapidKey, translate: d.translate, channels: d.channels });
+  setLang(state.me.lang);
+}
+window.addEventListener('hashchange', () => {
+  const [tab, sub] = location.hash.slice(1).split('/');
+  if (!['help', 'war', 'chat', 'guild'].includes(tab)) return;
+  if (sub) state.channel = sub;
+  if (tab !== state.tab || sub) { state.tab = tab; if (state.me?.status === 'active') renderTab(); }
+});
+
+function render() {
+  if (!state.me) { setLang((navigator.language || 'en').slice(0, 2)); return renderAuth(); }
+  if (state.me.status !== 'active') return renderPending();
+  renderShell();
+  connectEvents();
+  syncPush();
+}
+
+// ---------- sign in / join ----------
+function renderAuth(mode) {
+  const invite = new URLSearchParams(location.search).get('invite') || '';
+  const setup = state.config.needsSetup;
+  mode = mode || (setup || invite ? 'join' : 'login');
+  const joining = mode === 'join';
+  const form = h('form', { class: 'auth-form', onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    const body = { username: f.get('username'), password: f.get('password'), code: f.get('code') };
+    await api('POST', joining ? '/api/register' : '/api/login', body);
+    history.replaceState(null, '', '/');
+    state.config = await api('GET', '/api/config');
+    await loadMe();
+    render();
+  }) },
+    joining && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, value: invite, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
+    field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
+    field(t('password'), h('input', { name: 'password', type: 'password', required: true, minLength: joining ? 8 : 1, autocomplete: joining ? 'new-password' : 'current-password' }), joining && t('password_hint')),
+    h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : t('join')) : t('sign_in')),
+  );
+  $app.replaceChildren(h('main', { class: 'auth' },
+    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
+    h('h1', {}, state.config.guildName),
+    form,
+    !setup && h('button', { class: 'link', onclick: () => renderAuth(joining ? 'login' : 'join') }, joining ? t('have_account') : t('have_invite')),
+  ));
+}
+
+function renderPending() {
+  $app.replaceChildren(h('main', { class: 'auth' },
+    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
+    h('h1', {}, t('pending_title')),
+    h('p', { class: 'muted' }, t('pending_body')),
+    h('button', { class: 'btn primary', onclick: act(async () => { await loadMe(); render(); }) }, t('check_again')),
+    h('button', { class: 'link', onclick: signOut }, t('sign_out')),
+  ));
+}
+const signOut = act(async () => {
+  const sub = await currentSub();
+  await api('POST', '/api/logout', { endpoint: sub?.endpoint });
+  events?.close(); events = null;
+  state.me = null;
+  render();
+});
+
+// ---------- shell ----------
+const ICONS = {
+  help: 'M12 3 2 20h20L12 3Zm0 6v5m0 3v.5',
+  war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
+  chat: 'M4 5h16v11H9l-5 4V5Z',
+  guild: 'M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.500 8-9V6l-8-3Z',
+};
+const icon = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', ICONS[name]);
+  svg.append(p);
+  return svg;
+};
+let $view;
+const show = (...nodes) => $view.replaceChildren(...nodes.flat().filter(Boolean));
+function renderShell() {
+  $view = h('main', { class: 'view' });
+  const nav = h('nav', { class: 'tabs' }, ['help', 'war', 'chat', 'guild'].map((tab) =>
+    h('a', { href: `#${tab}`, 'data-tab': tab, onclick: () => { state.tab = tab; renderTab(); } }, icon(tab), h('span', {}, t(`tab_${tab}`)), h('i', { class: 'dot' }))));
+  $app.replaceChildren($view, nav);
+  renderTab();
+}
+const badges = { help: false, war: false, chat: false, guild: false };
+function setBadge(tab, on) {
+  badges[tab] = on && state.tab !== tab;
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
+}
+function renderTab() {
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
+  setBadge(state.tab, false);
+  $view.className = `view view-${state.tab}`;
+  ({ help: viewHelp, war: viewWar, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+}
+
+// ---------- live updates ----------
+let events;
+function connectEvents() {
+  if (events) return;
+  events = new EventSource('/api/events');
+  const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else setBadge(tab, true); };
+  events.addEventListener('help', refresh('help'));
+  events.addEventListener('war', (e) => {
+    const d = JSON.parse(e.data);
+    if (d.reset) toast(t('board_reset', { n: d.round }));
+    refresh('war')();
+  });
+  events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); });
+  events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
+  events.addEventListener('message', (e) => onMessage(JSON.parse(e.data)));
+  events.addEventListener('message_deleted', (e) => document.querySelector(`[data-msg="${JSON.parse(e.data).id}"]`)?.remove());
+  // If the stream drops for good (removed from the guild, session ended), fall back to the sign-in screen.
+  events.onerror = async () => { try { await api('GET', '/api/me'); } catch { /* handled by api() */ } };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me?.status === 'active') renderTab(); });
+}
+
+// ---------- help ----------
+async function viewHelp() {
+  const { requests, max } = await api('GET', '/api/help');
+  if (state.tab !== 'help') return;
+  const callBtn = h('button', { class: 'call', onclick: openCallSheet },
+    h('strong', {}, t('call_help')), h('span', {}, t('call_help_sub')));
+  const list = requests.length
+    ? requests.map((r) => {
+      const mine = r.user_id === state.me.id;
+      const joined = r.helpers.some((x) => x.id === state.me.id);
+      const full = r.helpers.length >= max;
+      return h('article', { class: `card request${mine ? ' mine' : ''}` },
+        h('div', { class: 'request-head' },
+          h('span', { class: 'level' }, String(r.level)),
+          h('div', {},
+            h('h3', {}, mine ? t('your_call') : r.username),
+            h('p', { class: 'muted' }, [t('level_n', { n: r.level }), r.note, t('expires_in', { t: fmtLeft(r.expires_at) })].filter(Boolean).join(', '))),
+        ),
+        h('div', { class: 'slots' }, Array.from({ length: max }, (_, i) =>
+          h('span', { class: r.helpers[i] ? 'slot filled' : 'slot' }, r.helpers[i]?.username || ''))),
+        h('div', { class: 'row' },
+          h('span', { class: 'muted grow' }, t('helpers', { n: r.helpers.length, max })),
+          mine || isOfficer() ? h('button', { class: 'btn quiet', onclick: act(() => api('POST', `/api/help/${r.id}/close`)) }, t('close_call')) : null,
+          !mine && (joined
+            ? h('button', { class: 'btn', onclick: act(() => api('POST', `/api/help/${r.id}/leave`)) }, t('cancel_coming'))
+            : h('button', { class: 'btn primary', disabled: full, onclick: act(() => api('POST', `/api/help/${r.id}/join`)) }, full ? t('full') : t('im_coming'))),
+        ));
+    })
+    : h('p', { class: 'empty' }, t('no_calls'));
+  show(callBtn, h('h2', {}, t('open_calls')), list);
+}
+function openCallSheet() {
+  sheet(t('call_help'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    await api('POST', '/api/help', { level: Number(f.get('level')), minutes: Number(f.get('minutes')), note: f.get('note') });
+    close();
+  }) },
+    h('div', { class: 'field' }, h('span', {}, t('resource_level')), chips('level', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, String(n)]), Number(localStorage.lastLevel) || 4)),
+    h('div', { class: 'field' }, h('span', {}, t('keep_open')), chips('minutes', [15, 30, 60, 120].map((n) => [n, t('minutes', { n })]), 30)),
+    field(t('note_optional'), h('input', { name: 'note', maxLength: 80, placeholder: t('note_ph') })),
+    h('button', { class: 'btn primary wide', type: 'submit', onclick: (e) => { localStorage.lastLevel = new FormData(e.target.form).get('level'); } }, t('send_call')),
+  ));
+}
+
+// ---------- war ----------
+async function loadMembers() {
+  state.members = (await api('GET', '/api/members')).members;
+  return state.members;
+}
+async function viewWar() {
+  const [{ war }] = await Promise.all([api('GET', '/api/war'), loadMembers()]);
+  if (state.tab !== 'war') return;
+  if (!war) {
+    return show(
+      h('p', { class: 'empty' }, t('no_war'), isOfficer() ? ' ' + t('no_war_officer') : ''),
+      isOfficer() && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
+        field(t('opponent'), h('input', { name: 'opponent', required: true, maxLength: 60 })),
+        h('button', { class: 'btn primary wide', type: 'submit' }, t('start_war'))),
+    );
+  }
+  const me = state.me.id;
+  const patch = (id, body) => act(() => api('PATCH', `/api/enemies/${id}`, body));
+  const up = war.enemies.filter((e) => e.state === 'alive');
+
+  const todo = [];
+  for (const e of up) {
+    if (e.breaker_id === me && e.item !== 'down' && e.item !== 'none') todo.push([e, t('do_drop', { name: e.name }), 'mark_item_down', { item: 'down' }, false]);
+    if (e.finisher_id === me) {
+      const ready = e.item === 'down' || e.item === 'none';
+      const text = ready ? t(e.item === 'down' ? 'do_finish_go' : 'do_finish', { name: e.name }) : t('do_finish_wait', { name: e.name });
+      todo.push([e, text, 'mark_defeated', { state: 'defeated' }, ready]);
+    }
+  }
+
+  const slot = (e, key, label) => {
+    const uid = e[`${key}_id`];
+    const name = e[key];
+    const done = key === 'breaker' ? e.item === 'down' || e.item === 'none' : e.state === 'defeated';
+    return h('div', { class: `slot-box${done ? ' done' : ''}${uid === me ? ' me' : ''}` },
+      h('span', { class: 'slot-label' }, label, key === 'breaker' ? h('em', {}, ' ' + t(`item_${e.item}`)) : null),
+      h('span', { class: uid ? 'slot-name' : 'slot-name free' }, name || t('free')),
+      e.state === 'alive' && !uid && h('button', { class: 'link', onclick: patch(e.id, { [`${key}_id`]: me }) }, t('take')),
+      e.state === 'alive' && uid === me && h('button', { class: 'link', onclick: patch(e.id, { [`${key}_id`]: null }) }, t('give_back')),
+    );
+  };
+  const row = (e) => h('article', { class: `card enemy ${e.state}` },
+    h('div', { class: 'enemy-head' },
+      h('h3', {}, e.name),
+      e.state === 'defeated' && h('span', { class: 'tag' }, t('defeated')),
+      h('span', { class: 'power' }, fmtPower(e.power))),
+    e.note && h('p', { class: 'muted' }, e.note),
+    h('div', { class: 'track' }, slot(e, 'breaker', t('item')), slot(e, 'finisher', t('kill'))),
+    h('div', { class: 'row' },
+      e.state === 'alive' && e.item !== 'down' && h('button', { class: 'btn', onclick: patch(e.id, { item: 'down' }) }, t('mark_item_down')),
+      e.state === 'alive' && h('button', { class: 'btn danger', onclick: patch(e.id, { state: 'defeated' }) }, t('mark_defeated')),
+      e.state === 'defeated' && h('button', { class: 'btn', onclick: patch(e.id, { state: 'alive', item: 'unknown' }) }, t('mark_alive')),
+      h('span', { class: 'grow' }),
+      isOfficer() && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
+  );
+
+  show(
+    h('header', { class: 'war-head' },
+      h('p', { class: 'muted' }, t('round_n', { n: war.round })),
+      h('h1', {}, t('versus', { name: war.opponent }))),
+    h('section', { class: 'brief' },
+      h('h2', {}, t('brief')),
+      h('p', { class: war.brief ? 'brief-text' : 'muted' }, war.brief || t('brief_empty')),
+      isOfficer() && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
+    todo.length ? h('section', { class: 'todo' }, h('h2', {}, t('my_targets')), todo.map(([e, text, label, body, ready]) =>
+      h('div', { class: `todo-item${ready ? ' ready' : ''}` }, h('span', { class: 'grow' }, text, h('small', {}, ' ' + fmtPower(e.power))),
+        h('button', { class: 'btn', onclick: patch(e.id, body) }, t(label))))) : null,
+    h('div', { class: 'row section-head' },
+      h('h2', { class: 'grow' }, t('enemies')),
+      war.enemies.length ? h('span', { class: 'muted' }, t('enemies_left', { n: up.length, total: war.enemies.length })) : null),
+    ...war.enemies.map(row),
+    isOfficer() && h('div', { class: 'officer-tools' },
+      h('button', { class: 'btn wide', onclick: () => openAddEnemies(war) }, t('add_enemies')),
+      h('button', { class: 'btn wide', onclick: act(async () => { if (confirm(t('reset_confirm'))) await api('POST', `/api/war/${war.id}/reset`); }) }, t('reset_board')),
+      h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('end_confirm'))) await api('POST', `/api/war/${war.id}/end`); }) }, t('end_war'))),
+  );
+}
+function openBriefSheet(war) {
+  sheet(t('edit_brief'), (close) => h('form', { onsubmit: act(async (e) => { await api('PATCH', `/api/war/${war.id}`, { brief: new FormData(e.target).get('brief') }); close(); }) },
+    h('textarea', { name: 'brief', rows: 9, maxLength: 4000, placeholder: t('brief_ph'), value: war.brief }),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))));
+}
+function openAddEnemies(war) {
+  sheet(t('add_enemies'), (close) => h('form', { onsubmit: act(async (e) => { await api('POST', `/api/war/${war.id}/enemies`, { text: new FormData(e.target).get('text') }); close(); }) },
+    h('p', { class: 'muted' }, t('add_enemies_hint')),
+    h('textarea', { name: 'text', rows: 9, required: true }),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('add_enemies'))));
+}
+function openEnemySheet(e) {
+  const members = state.members.filter((m) => m.status === 'active');
+  const pick = (name, current) => h('select', { name }, h('option', { value: '' }, t('nobody')),
+    members.map((m) => h('option', { value: String(m.id), selected: m.id === current }, m.username)));
+  sheet(t('edit_enemy'), (close) => h('form', { onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    await api('PATCH', `/api/enemies/${e.id}`, {
+      name: f.get('name'), power: f.get('power'), item: f.get('item'), note: f.get('note'),
+      breaker_id: f.get('breaker') ? Number(f.get('breaker')) : null, finisher_id: f.get('finisher') ? Number(f.get('finisher')) : null,
+    });
+    close();
+  }) },
+    field(t('name'), h('input', { name: 'name', value: e.name, required: true, maxLength: 40 })),
+    field(t('power'), h('input', { name: 'power', value: e.power ? fmtPower(e.power) : '', placeholder: '7.88M', inputMode: 'decimal' })),
+    field(t('item_state'), h('select', { name: 'item' }, ['unknown', 'up', 'down', 'none'].map((v) => h('option', { value: v, selected: e.item === v }, t(`item_${v}`))))),
+    field(t('breaker'), pick('breaker', e.breaker_id)),
+    field(t('finisher'), pick('finisher', e.finisher_id)),
+    field(t('note'), h('input', { name: 'note', value: e.note, maxLength: 120 })),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
+    h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => { await api('DELETE', `/api/enemies/${e.id}`); close(); }) }, t('delete'))));
+}
+
+// ---------- chat ----------
+let $messages, oldestId;
+const chan = () => state.channels.find((c) => c.slug === state.channel) || state.channels[0];
+async function viewChat() {
+  const ch = chan();
+  const { messages } = await api('GET', `/api/channels/${ch.id}/messages`);
+  if (state.tab !== 'chat') return;
+  oldestId = messages[0]?.id;
+  $messages = h('div', { class: 'messages' });
+  const input = h('textarea', { rows: 1, maxLength: 2000, placeholder: t('message_ph', { name: t(`ch_${ch.slug}`) }), 'aria-label': t('message_ph', { name: t(`ch_${ch.slug}`) }) });
+  let pendingImage = null;
+  const preview = h('div', { class: 'preview' });
+  const send = act(async () => {
+    const body = input.value.trim();
+    if (!body && !pendingImage) return;
+    let image = null;
+    if (pendingImage) image = (await api('POST', '/api/upload', pendingImage)).image;
+    await api('POST', `/api/channels/${ch.id}/messages`, { body, image });
+    input.value = ''; pendingImage = null; preview.replaceChildren(); input.style.height = '';
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) send(e); });
+  input.addEventListener('input', () => { input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: () => {
+    pendingImage = file.files[0] || null;
+    preview.replaceChildren(pendingImage ? h('img', { src: URL.createObjectURL(pendingImage), alt: '' }) : '',
+      pendingImage ? h('button', { class: 'link', onclick: () => { pendingImage = null; file.value = ''; preview.replaceChildren(); } }, t('cancel')) : '');
+  } });
+
+  show(
+    h('div', { class: 'channels', role: 'tablist' }, state.channels.map((c) =>
+      h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, t(`ch_${c.slug}`)))),
+    $messages,
+    h('div', { class: 'composer' }, preview,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn quiet icon-btn', title: t('add_image'), 'aria-label': t('add_image'), onclick: () => file.click() }, '+'), file,
+        input, h('button', { class: 'btn primary', onclick: send }, t('send')))),
+  );
+  if (messages.length === 50) $messages.append(h('button', { class: 'link older', onclick: act(loadOlder) }, t('older')));
+  if (!messages.length) $messages.append(h('p', { class: 'empty' }, t('no_messages'), ' ', t('mention_tip')));
+  let prev = null;
+  for (const m of messages) { $messages.append(messageEl(m, prev)); prev = m; }
+  lastShown = prev;
+  $messages.scrollTop = $messages.scrollHeight;
+}
+async function loadOlder() {
+  const { messages } = await api('GET', `/api/channels/${chan().id}/messages?before=${oldestId}`);
+  const btn = $messages.querySelector('.older');
+  const before = $messages.scrollHeight;
+  let prev = null;
+  const nodes = messages.map((m) => { const el = messageEl(m, prev); prev = m; return el; });
+  btn.after(...nodes);
+  if (messages.length < 50) btn.remove();
+  oldestId = messages[0]?.id ?? oldestId;
+  $messages.scrollTop += $messages.scrollHeight - before;
+}
+function messageEl(m, prev) {
+  const mine = m.user_id === state.me.id;
+  const grouped = prev && prev.user_id === m.user_id && m.created_at - prev.created_at < 300000;
+  const tr = h('p', { class: 'translation', hidden: true });
+  const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}`, 'data-msg': m.id },
+    prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
+    !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
+    m.body && h('p', { class: 'msg-body' }, m.body),
+    m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
+    tr,
+    h('div', { class: 'msg-actions' },
+      state.translate && m.body && !mine && h('button', { class: 'link', onclick: act(async (e) => {
+        if (!tr.hidden) { tr.hidden = true; e.target.textContent = t('translate'); return; }
+        const r = await api('POST', `/api/messages/${m.id}/translate`);
+        tr.textContent = r.text; tr.hidden = false; e.target.textContent = t('hide_translation');
+      }) }, t('translate')),
+      (mine || isOfficer()) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t('delete_message'))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
+  );
+  if (state.translate && state.me.auto_translate && m.body && !mine) {
+    api('POST', `/api/messages/${m.id}/translate`).then((r) => { if (!r.same) { tr.textContent = r.text; tr.hidden = false; } }).catch(() => {});
+  }
+  return el;
+}
+let lastShown = null;
+function onMessage(m) {
+  const ch = chan();
+  if (state.tab !== 'chat' || m.channel_id !== ch.id || !$messages?.isConnected) { if (m.user_id !== state.me.id) setBadge('chat', true); return; }
+  const nearBottom = $messages.scrollHeight - $messages.scrollTop - $messages.clientHeight < 120;
+  $messages.querySelector('.empty')?.remove();
+  $messages.append(messageEl(m, lastShown));
+  lastShown = m;
+  if (nearBottom || m.user_id === state.me.id) $messages.scrollTop = $messages.scrollHeight;
+}
+
+// ---------- guild ----------
+async function viewGuild() {
+  const officer = isOfficer();
+  const [members, rem, inv, log] = await Promise.all([
+    loadMembers(), api('GET', '/api/reminders'),
+    officer ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
+  ]);
+  if (state.tab !== 'guild') return;
+  const pending = members.filter((m) => m.status === 'pending');
+  const actives = members.filter((m) => m.status === 'active');
+  const post = (url, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('POST', url, body); });
+
+  const memberRow = (m) => {
+    const canRemove = m.id !== state.me.id && m.role !== 'leader' && (m.role === 'member' ? officer : state.me.role === 'leader');
+    const lead = state.me.role === 'leader' && m.id !== state.me.id;
+    return h('details', { class: 'member' },
+      h('summary', {},
+        h('span', { class: `grow role-${m.role}` }, m.username),
+        officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
+        h('span', { class: 'muted' }, t(`role_${m.role}`))),
+      (canRemove || lead) ? h('div', { class: 'row wrap' },
+        lead && m.role === 'member' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'officer' }) }, t('make_officer')),
+        lead && m.role === 'officer' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'member' }) }, t('make_member')),
+        lead && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'leader' }, t('leader_confirm', { name: m.username })) }, t('make_leader')),
+        canRemove && h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
+  };
+
+  show(
+    h('h1', {}, state.config.guildName),
+    pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username),
+        h('button', { class: 'btn quiet', onclick: post(`/api/members/${m.id}/remove`) }, t('reject')),
+        h('button', { class: 'btn primary', onclick: post(`/api/members/${m.id}/approve`) }, t('approve'))))) : null,
+
+    h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
+
+    officer && h('section', {}, h('h2', {}, t('invites')),
+      h('div', { class: 'card list' },
+        inv.invites.length ? inv.invites.map((i) => h('div', { class: 'row' },
+          h('code', { class: 'grow' }, i.code),
+          h('span', { class: 'muted' }, t('invite_uses', { n: i.uses, max: i.max_uses })),
+          h('button', { class: 'btn', onclick: () => copyInvite(i.code) }, t('copy_link')),
+          h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke')))) : h('p', { class: 'muted' }, t('no_invites'))),
+      h('button', { class: 'btn wide', onclick: openInviteSheet }, t('new_invite'))),
+
+    h('section', {}, h('h2', {}, t('reminders')),
+      h('div', { class: 'card list' },
+        rem.reminders.length ? rem.reminders.map((r) => h('div', { class: 'row' },
+          h('div', { class: 'grow' }, h('b', {}, r.title), h('p', { class: 'muted' }, [fmtDate(r.fire_at), r.repeat !== 'none' && t(`repeat_${r.repeat}`).toLowerCase(), r.body].filter(Boolean).join(', '))),
+          officer && h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/reminders/${r.id}`)) }, t('delete')))) : h('p', { class: 'muted' }, t('no_reminders'))),
+      officer && h('button', { class: 'btn wide', onclick: openReminderSheet }, t('new_reminder'))),
+
+    settingsSection(),
+
+    officer && h('details', { class: 'history' }, h('summary', {}, t('history')),
+      log.entries.map((a) => h('p', {}, h('time', { class: 'muted' }, fmtDate(a.created_at) + ' '), t(`a_${a.action}`, a)))),
+  );
+}
+async function copyInvite(code) {
+  const link = `${location.origin}/?invite=${code}`;
+  try { await navigator.clipboard.writeText(link); toast(t('copied')); } catch { prompt(t('copy_link'), link); }
+}
+function openInviteSheet() {
+  sheet(t('new_invite'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    const { code } = await api('POST', '/api/invites', { hours: Number(f.get('hours')), max_uses: Number(f.get('uses')) });
+    close(); await copyInvite(code); renderTab();
+  }) },
+    h('div', { class: 'field' }, h('span', {}, t('valid_for')), chips('hours', [[24, t('hours', { n: 24 })], [48, t('hours', { n: 48 })], [168, t('days', { n: 7 })]], 48)),
+    h('div', { class: 'field' }, h('span', {}, t('uses')), chips('uses', [1, 3, 5, 10].map((n) => [n, String(n)]), 1)),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('new_invite'))));
+}
+function openReminderSheet() {
+  const d = new Date(Date.now() + 3600e3); d.setSeconds(0, 0);
+  const local = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  sheet(t('new_reminder'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    await api('POST', '/api/reminders', { title: f.get('title'), body: f.get('body'), fire_at: new Date(f.get('when')).getTime(), repeat: f.get('repeat') });
+    close();
+  }) },
+    field(t('title'), h('input', { name: 'title', required: true, maxLength: 80, placeholder: t('title_ph') })),
+    field(t('details'), h('input', { name: 'body', maxLength: 200 })),
+    field(t('when'), h('input', { name: 'when', type: 'datetime-local', required: true, value: local })),
+    h('div', { class: 'field' }, h('span', {}, t('repeat')), chips('repeat', ['none', 'daily', 'weekly'].map((v) => [v, t(`repeat_${v}`)]), 'none')),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('new_reminder'))));
+}
+
+// ---------- settings + push ----------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function currentSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+// Keeps the server's copy of this phone's subscription current each time the app opens.
+async function syncPush() {
+  try {
+    const sub = Notification?.permission === 'granted' ? await currentSub() : null;
+    state.pushOn = !!sub;
+    if (sub) await api('POST', '/api/push/subscribe', sub.toJSON());
+  } catch { /* not supported here */ }
+}
+async function enablePush() {
+  if (!pushSupported()) return toast(t(isIos() ? 'notif_ios' : 'notif_unsupported'), true);
+  if ((await Notification.requestPermission()) !== 'granted') return toast(t('notif_blocked'), true);
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(state.vapidKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await api('POST', '/api/push/subscribe', sub.toJSON());
+  state.pushOn = true;
+  renderTab();
+}
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) { await api('POST', '/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  state.pushOn = false;
+  renderTab();
+}
+function settingsSection() {
+  const me = state.me;
+  const save = (body) => act(async () => { state.me = (await api('PATCH', '/api/me', body)).user; setLang(state.me.lang); if (body.lang) renderShell(); });
+  const toggle = (label, checked, onchange) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked, onchange }), h('span', {}, label));
+  const cats = ['help', 'war', 'reminders', 'mentions', 'chat', ...(isOfficer() ? ['admin'] : [])];
+  const on = (k) => (k === 'chat' ? me.notify.chat === true : me.notify[k] !== false);
+  const blocked = pushSupported() && Notification.permission === 'denied';
+  return h('section', {}, h('h2', {}, t('settings')),
+    h('div', { class: 'card' },
+      h('h3', {}, t('notifications')),
+      state.pushOn
+        ? h('div', { class: 'row wrap' }, h('span', { class: 'grow ok' }, t('notif_active')),
+          h('button', { class: 'btn', onclick: act(async () => { await api('POST', '/api/push/test'); toast(t('test_sent')); }) }, t('notif_test')),
+          h('button', { class: 'btn quiet', onclick: act(disablePush) }, t('notif_off')))
+        : h('div', {},
+          h('button', { class: 'btn primary wide', onclick: act(enablePush) }, t('notif_on')),
+          blocked && h('p', { class: 'muted' }, t('notif_blocked')),
+          !pushSupported() && h('p', { class: 'muted' }, t(isIos() ? 'notif_ios' : 'notif_unsupported'))),
+      h('h3', {}, t('notif_what')),
+      cats.map((k) => toggle(t(`n_${k}`), on(k), (e) => save({ notify: { ...Object.fromEntries(cats.map((c) => [c, on(c)])), [k]: e.target.checked } })())),
+    ),
+    h('div', { class: 'card' },
+      field(t('my_language'), h('select', { onchange: (e) => save({ lang: e.target.value })() },
+        Object.entries(LANGS).map(([code, name]) => h('option', { value: code, selected: code === me.lang }, name)))),
+      state.translate
+        ? toggle(t('auto_translate'), me.auto_translate, (e) => save({ auto_translate: e.target.checked })())
+        : h('p', { class: 'muted' }, t('translate_off'))),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn', onclick: openPasswordSheet }, t('change_password')),
+      h('button', { class: 'btn', onclick: signOut }, t('sign_out')),
+      me.role !== 'leader' && h('button', { class: 'btn quiet', onclick: act(async () => {
+        if (!confirm(t('leave_confirm'))) return;
+        await api('POST', '/api/me/leave'); events?.close(); events = null; state.me = null; render();
+      }) }, t('leave'))),
+  );
+}
+function openPasswordSheet() {
+  sheet(t('change_password'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    await api('PATCH', '/api/me', { current_password: f.get('current'), new_password: f.get('next') });
+    close(); toast(t('password_changed'));
+  }) },
+    field(t('current_password'), h('input', { name: 'current', type: 'password', required: true, autocomplete: 'current-password' })),
+    field(t('new_password'), h('input', { name: 'next', type: 'password', required: true, minLength: 8, autocomplete: 'new-password' }), t('password_hint')),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))));
+}
+
+boot().catch(() => { $app.textContent = 'Cannot reach the server. Check your connection and reload.'; });

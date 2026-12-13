@@ -1,0 +1,175 @@
+// Interface texts. To add a language, copy the "en" block, translate the values, and add its code to UI_LANGS.
+// Languages without a block here get the English interface; chat translation still targets their language.
+export const LANGS = {
+  en: 'English', fr: 'Français', es: 'Español', pt: 'Português', de: 'Deutsch', it: 'Italiano', nl: 'Nederlands',
+  pl: 'Polski', tr: 'Türkçe', ru: 'Русский', uk: 'Українська', vi: 'Tiếng Việt', id: 'Bahasa Indonesia',
+  th: 'ไทย', ar: 'العربية', zh: '中文', ja: '日本語', ko: '한국어',
+};
+
+const en = {
+  // tabs
+  tab_help: 'Help', tab_war: 'War', tab_chat: 'Chat', tab_guild: 'Guild',
+  // sign in
+  sign_in: 'Sign in', join: 'Join the guild', create_guild: 'Create the leader account',
+  username: 'In-game name', username_hint: 'Use exactly the name you have in Wing Fighter. An officer checks it against the guild roster.',
+  password: 'Password', password_hint: 'At least 8 characters.',
+  invite_code: 'Invite code', setup_code: 'Setup code', setup_hint: 'The setup code is printed in the server logs.',
+  have_account: 'I already have an account', have_invite: 'I have an invite code',
+  pending_title: 'Waiting for an officer', pending_body: 'Your request is in. You get access as soon as an officer approves it.',
+  check_again: 'Check again', sign_out: 'Sign out',
+  // help
+  call_help: 'Call for help', call_help_sub: 'Notifies every member right now',
+  resource_level: 'Resource level', note_optional: 'Note (optional)', note_ph: 'e.g. enemy at 45M',
+  keep_open: 'Keep open for', minutes: '{n} min', send_call: 'Send the call',
+  open_calls: 'Open calls', no_calls: 'No open call. When a transport or a pillage needs more power, call here.',
+  level_n: 'Level {n}', helpers: '{n}/{max} helpers', im_coming: "I'm coming", cancel_coming: "I can't make it",
+  close_call: 'Close', your_call: 'Your call', full: 'Full', expires_in: 'expires in {t}',
+  // war
+  no_war: 'No guild war on the board.', no_war_officer: 'Start one when matching is done, then paste the enemy list.',
+  start_war: 'Open a war board', opponent: 'Enemy guild', round_n: 'Round {n}', versus: 'vs {name}',
+  brief: 'Brief', brief_empty: 'No brief yet.', edit_brief: 'Edit brief', save: 'Save', cancel: 'Cancel',
+  brief_ph: 'Who drops items, who finishes, when to attack…',
+  my_targets: 'Your targets', do_drop: 'Drop the item on {name}', do_finish_go: 'Finish {name}: the item is down',
+  do_finish_wait: 'Finish {name} once the item is down', do_finish: 'Finish {name}',
+  enemies: 'Enemies', enemies_left: '{n} of {total} still up', add_enemies: 'Add enemies',
+  add_enemies_hint: 'One per line: name, then power. Example: BoyPho 7.88M',
+  item: 'Item', kill: 'Kill', free: 'free', take: 'Take', give_back: 'Give back',
+  item_unknown: 'unknown', item_up: 'up', item_down: 'down', item_none: 'none',
+  mark_item_down: 'Item down', mark_defeated: 'Defeated', mark_alive: 'Back up', defeated: 'defeated',
+  edit: 'Edit', edit_enemy: 'Edit enemy', name: 'Name', power: 'Power', item_state: 'Defensive item', breaker: 'Drops the item',
+  finisher: 'Finishes', nobody: 'Nobody', note: 'Note', delete: 'Delete', reset_board: 'Reset the board',
+  reset_confirm: 'Mark every enemy as back up and notify everyone?', end_war: 'End this war',
+  end_confirm: 'Close the board for this war?', board_reset: 'Board reset. Round {n} is open.',
+  // chat
+  ch_general: 'General', ch_war: 'War', ch_builds: 'Builds',
+  message_ph: 'Message #{name}', send: 'Send', translate: 'Translate', hide_translation: 'Hide translation',
+  no_messages: 'Nothing here yet. Write the first message.', older: 'Load older messages',
+  delete_message: 'Delete this message?', mention_tip: 'Use @name to notify one member. Officers can use @all.',
+  add_image: 'Add a screenshot',
+  // guild
+  members: 'Members', waiting: 'Waiting for approval', approve: 'Approve', reject: 'Reject',
+  role_leader: 'Leader', role_officer: 'Officer', role_member: 'Member',
+  no_push: 'notifications off', remove: 'Remove from the app', remove_confirm: 'Remove {name}? They lose access immediately.',
+  make_officer: 'Make officer', make_member: 'Make member', make_leader: 'Hand over leadership',
+  leader_confirm: 'Make {name} the leader? You become an officer.',
+  invites: 'Invites', new_invite: 'Create an invite link', invite_uses: '{n}/{max} used', revoke: 'Revoke',
+  copy_link: 'Copy link', copied: 'Link copied', no_invites: 'No open invite.',
+  valid_for: 'Valid for', hours: '{n} h', days: '{n} days', uses: 'Number of people',
+  reminders: 'Reminders', no_reminders: 'No reminder planned.', new_reminder: 'Plan a reminder',
+  title: 'Title', title_ph: 'e.g. Set your defence formation', details: 'Details', when: 'When',
+  repeat: 'Repeat', repeat_none: 'Once', repeat_daily: 'Every day', repeat_weekly: 'Every week',
+  history: 'Arrivals and departures',
+  a_created_guild: '{actor} created the guild space', a_asked_to_join: '{actor} asked to join',
+  a_approved: '{actor} approved {target}', a_rejected: '{actor} rejected {target}', a_removed: '{actor} removed {target}',
+  a_left: '{actor} left', a_made_officer: '{actor} made {target} an officer', a_made_member: '{actor} made {target} a member',
+  a_made_leader: '{actor} handed leadership to {target}', a_created_invite: '{actor} created an invite',
+  // settings
+  settings: 'Your settings', my_language: 'Your language', auto_translate: 'Translate chat messages automatically',
+  translate_off: 'Chat translation is not set up on the server yet.',
+  notifications: 'Notifications on this phone', notif_on: 'Turn on notifications', notif_off: 'Turn off on this phone',
+  notif_test: 'Send a test', notif_active: 'On for this phone.', notif_blocked: 'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
+  notif_ios: 'On iPhone: tap Share, then "Add to Home Screen", open the app from its icon, and turn notifications on here.',
+  notif_unsupported: 'This browser cannot receive notifications. Install the app on your home screen or use Chrome.',
+  notif_what: 'What you want to receive', n_help: 'Calls for help', n_war: 'War targets and board resets',
+  n_reminders: 'Reminders', n_mentions: 'Chat mentions', n_chat: 'Every chat message', n_admin: 'Join requests',
+  test_sent: 'Test sent.', leave: 'Leave the guild app', leave_confirm: 'Leave? You will need a new invite to come back.',
+  change_password: 'Change password', current_password: 'Current password', new_password: 'New password', password_changed: 'Password changed.',
+  // errors
+  e_bad_login: 'Wrong name or password.', e_bad_code: 'This code is not valid or has expired. Ask an officer for a new one.',
+  e_name_taken: 'This name already has an account.', e_name_too_short: 'Enter a name.', e_password_too_short: 'The password needs at least 8 characters.',
+  e_too_many_attempts: 'Too many attempts. Wait a few minutes.', e_request_full: 'This call already has 3 helpers.',
+  e_request_gone: 'This call is closed.', e_officers_only: 'Only officers can do this.', e_leader_only: 'Only the leader can do this.',
+  e_translation_failed: 'The translation service did not answer.', e_translation_off: 'Translation is not set up.',
+  e_bad_image: 'Use a PNG, JPEG or WebP image.', e_too_large: 'The image is too large (6 MB max).',
+  e_transfer_first: 'Hand over leadership before leaving.', e_bad_password: 'The current password is wrong.',
+  e_bad_time: 'Pick a time in the future.', e_empty_list: 'Enter at least one enemy.', e_network: 'No connection to the server.',
+  e_generic: 'That did not work ({code}).',
+};
+
+const fr = {
+  tab_help: 'Aide', tab_war: 'Guerre', tab_chat: 'Tchat', tab_guild: 'Guilde',
+  sign_in: 'Se connecter', join: 'Rejoindre la guilde', create_guild: 'Créer le compte du chef',
+  username: 'Nom en jeu', username_hint: 'Mets exactement ton nom dans Wing Fighter. Un officier le compare à la liste de la guilde.',
+  password: 'Mot de passe', password_hint: 'Au moins 8 caractères.',
+  invite_code: "Code d'invitation", setup_code: "Code d'installation", setup_hint: "Le code d'installation est affiché dans les logs du serveur.",
+  have_account: "J'ai déjà un compte", have_invite: "J'ai un code d'invitation",
+  pending_title: "En attente d'un officier", pending_body: "Ta demande est envoyée. Tu auras accès dès qu'un officier l'aura validée.",
+  check_again: 'Vérifier', sign_out: 'Se déconnecter',
+  call_help: "Demander de l'aide", call_help_sub: 'Prévient tous les membres tout de suite',
+  resource_level: 'Niveau de la ressource', note_optional: 'Note (facultatif)', note_ph: 'ex. ennemi à 45M',
+  keep_open: 'Garder ouvert pendant', minutes: '{n} min', send_call: "Envoyer l'appel",
+  open_calls: 'Appels en cours', no_calls: "Aucun appel en cours. Quand un transport ou un pillage manque de puissance, lance l'appel ici.",
+  level_n: 'Niveau {n}', helpers: '{n}/{max} renforts', im_coming: "J'arrive", cancel_coming: 'Je ne peux plus',
+  close_call: 'Fermer', your_call: 'Ton appel', full: 'Complet', expires_in: 'expire dans {t}',
+  no_war: 'Aucune guerre de guildes au tableau.', no_war_officer: 'Ouvre-la une fois le matching fait, puis colle la liste des ennemis.',
+  start_war: 'Ouvrir un tableau de guerre', opponent: 'Guilde ennemie', round_n: 'Manche {n}', versus: 'contre {name}',
+  brief: 'Brief', brief_empty: 'Pas encore de brief.', edit_brief: 'Modifier le brief', save: 'Enregistrer', cancel: 'Annuler',
+  brief_ph: 'Qui fait tomber les objets, qui achève, quand attaquer…',
+  my_targets: 'Tes cibles', do_drop: "Fais tomber l'objet de {name}", do_finish_go: "Achève {name} : l'objet est tombé",
+  do_finish_wait: "Achève {name} quand l'objet sera tombé", do_finish: 'Achève {name}',
+  enemies: 'Ennemis', enemies_left: '{n} sur {total} encore debout', add_enemies: 'Ajouter des ennemis',
+  add_enemies_hint: 'Un par ligne : nom, puis puissance. Exemple : BoyPho 7,88M',
+  item: 'Objet', kill: 'Kill', free: 'libre', take: 'Prendre', give_back: 'Rendre',
+  item_unknown: 'inconnu', item_up: 'actif', item_down: 'tombé', item_none: 'aucun',
+  mark_item_down: 'Objet tombé', mark_defeated: 'Vaincu', mark_alive: 'De retour', defeated: 'vaincu',
+  edit: 'Modifier', edit_enemy: "Modifier l'ennemi", name: 'Nom', power: 'Puissance', item_state: 'Objet défensif', breaker: "Fait tomber l'objet",
+  finisher: 'Achève', nobody: 'Personne', note: 'Note', delete: 'Supprimer', reset_board: 'Réinitialiser le tableau',
+  reset_confirm: 'Remettre tous les ennemis debout et prévenir tout le monde ?', end_war: 'Terminer cette guerre',
+  end_confirm: 'Fermer le tableau de cette guerre ?', board_reset: 'Tableau réinitialisé. Manche {n} ouverte.',
+  ch_general: 'Général', ch_war: 'Guerre', ch_builds: 'Builds',
+  message_ph: 'Message #{name}', send: 'Envoyer', translate: 'Traduire', hide_translation: 'Masquer la traduction',
+  no_messages: 'Rien ici pour le moment. Écris le premier message.', older: 'Charger les messages précédents',
+  delete_message: 'Supprimer ce message ?', mention_tip: 'Écris @nom pour prévenir un membre. Les officiers peuvent utiliser @all.',
+  add_image: "Ajouter une capture d'écran",
+  members: 'Membres', waiting: 'En attente de validation', approve: 'Valider', reject: 'Refuser',
+  role_leader: 'Chef', role_officer: 'Officier', role_member: 'Membre',
+  no_push: 'notifications coupées', remove: "Retirer de l'appli", remove_confirm: "Retirer {name} ? L'accès est coupé immédiatement.",
+  make_officer: 'Nommer officier', make_member: 'Repasser membre', make_leader: 'Transmettre le rôle de chef',
+  leader_confirm: 'Nommer {name} chef ? Tu deviens officier.',
+  invites: 'Invitations', new_invite: "Créer un lien d'invitation", invite_uses: '{n}/{max} utilisées', revoke: 'Révoquer',
+  copy_link: 'Copier le lien', copied: 'Lien copié', no_invites: 'Aucune invitation ouverte.',
+  valid_for: 'Valable', hours: '{n} h', days: '{n} jours', uses: 'Nombre de personnes',
+  reminders: 'Rappels', no_reminders: 'Aucun rappel prévu.', new_reminder: 'Programmer un rappel',
+  title: 'Titre', title_ph: 'ex. Posez votre formation défensive', details: 'Détails', when: 'Quand',
+  repeat: 'Répétition', repeat_none: 'Une fois', repeat_daily: 'Tous les jours', repeat_weekly: 'Toutes les semaines',
+  history: 'Arrivées et départs',
+  a_created_guild: "{actor} a créé l'espace de la guilde", a_asked_to_join: '{actor} a demandé à rejoindre',
+  a_approved: '{actor} a validé {target}', a_rejected: '{actor} a refusé {target}', a_removed: '{actor} a retiré {target}',
+  a_left: '{actor} est parti', a_made_officer: '{actor} a nommé {target} officier', a_made_member: '{actor} a repassé {target} membre',
+  a_made_leader: '{actor} a transmis le rôle de chef à {target}', a_created_invite: '{actor} a créé une invitation',
+  settings: 'Tes réglages', my_language: 'Ta langue', auto_translate: 'Traduire automatiquement les messages du tchat',
+  translate_off: "La traduction du tchat n'est pas encore configurée sur le serveur.",
+  notifications: 'Notifications sur ce téléphone', notif_on: 'Activer les notifications', notif_off: 'Désactiver sur ce téléphone',
+  notif_test: 'Envoyer un test', notif_active: 'Activées sur ce téléphone.', notif_blocked: 'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.',
+  notif_ios: "Sur iPhone : touche Partager, puis « Sur l'écran d'accueil », ouvre l'appli depuis son icône et active les notifications ici.",
+  notif_unsupported: "Ce navigateur ne peut pas recevoir de notifications. Installe l'appli sur ton écran d'accueil ou utilise Chrome.",
+  notif_what: 'Ce que tu veux recevoir', n_help: "Appels à l'aide", n_war: 'Cibles de guerre et réinitialisations',
+  n_reminders: 'Rappels', n_mentions: 'Mentions dans le tchat', n_chat: 'Tous les messages du tchat', n_admin: "Demandes d'adhésion",
+  test_sent: 'Test envoyé.', leave: "Quitter l'appli de la guilde", leave_confirm: 'Quitter ? Il te faudra une nouvelle invitation pour revenir.',
+  change_password: 'Changer de mot de passe', current_password: 'Mot de passe actuel', new_password: 'Nouveau mot de passe', password_changed: 'Mot de passe changé.',
+  e_bad_login: 'Nom ou mot de passe incorrect.', e_bad_code: "Ce code n'est pas valide ou a expiré. Demande-en un nouveau à un officier.",
+  e_name_taken: 'Ce nom a déjà un compte.', e_name_too_short: 'Saisis un nom.', e_password_too_short: 'Le mot de passe doit faire au moins 8 caractères.',
+  e_too_many_attempts: 'Trop de tentatives. Patiente quelques minutes.', e_request_full: 'Cet appel a déjà 3 renforts.',
+  e_request_gone: 'Cet appel est fermé.', e_officers_only: 'Réservé aux officiers.', e_leader_only: 'Réservé au chef.',
+  e_translation_failed: "Le service de traduction n'a pas répondu.", e_translation_off: "La traduction n'est pas configurée.",
+  e_bad_image: 'Utilise une image PNG, JPEG ou WebP.', e_too_large: "L'image est trop lourde (6 Mo max).",
+  e_transfer_first: 'Transmets le rôle de chef avant de partir.', e_bad_password: 'Le mot de passe actuel est incorrect.',
+  e_bad_time: 'Choisis une date à venir.', e_empty_list: 'Saisis au moins un ennemi.', e_network: 'Pas de connexion au serveur.',
+  e_generic: "Ça n'a pas fonctionné ({code}).",
+};
+
+const DICTS = { en, fr };
+export const UI_LANGS = Object.keys(DICTS);
+let dict = en;
+export let uiLang = 'en';
+
+export function setLang(code) {
+  uiLang = DICTS[code] ? code : 'en';
+  dict = DICTS[uiLang];
+  document.documentElement.lang = uiLang;
+}
+export function t(key, vars = {}) {
+  const s = dict[key] ?? en[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+}
+export const errorText = (code) => (dict[`e_${code}`] || en[`e_${code}`] ? t(`e_${code}`) : t('e_generic', { code }));

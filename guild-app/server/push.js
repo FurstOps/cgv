@@ -1,0 +1,83 @@
+import webpush from 'web-push';
+import { db, getSetting, setSetting } from './db.js';
+
+// VAPID keys are generated once and kept in the database, so subscriptions survive restarts.
+let keys = JSON.parse(getSetting('vapid') || 'null');
+if (!keys) {
+  keys = webpush.generateVAPIDKeys();
+  setSetting('vapid', JSON.stringify(keys));
+}
+webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', keys.publicKey, keys.privateKey);
+export const vapidPublicKey = keys.publicKey;
+
+// Notification texts, per language. Unknown languages fall back to English.
+const T = {
+  en: {
+    help: (p) => [`${p.name} needs help`, `Resource level ${p.level}${p.note ? ' · ' + p.note : ''}. Open to join the transport.`],
+    help_join: (p) => [`${p.name} is coming`, `${p.count}/3 helpers on your level ${p.level} resource.`],
+    assigned: (p) => [`War target: ${p.enemy}`, p.role === 'breaker' ? 'You are assigned to drop the defensive item.' : 'You are assigned to finish this enemy.'],
+    item_down: (p) => [`${p.enemy}: item down`, `${p.name} dropped the item. Your turn to finish.`],
+    reset: (p) => ['Board reset', `All enemies are down. Round ${p.round} is open: attack again.`],
+    war_start: (p) => [`Guild war vs ${p.opponent}`, 'The war board is open. Read the brief and check your targets.'],
+    brief: (p) => ['War brief updated', `${p.name} changed the brief. Open the war board.`],
+    mention: (p) => [`${p.name} in #${p.channel}`, p.text],
+    pending: (p) => ['New member waiting', `${p.name} asks to join. Check the in-game roster, then approve.`],
+    approved: () => ['Welcome aboard', 'Your account is approved. You can use the app now.'],
+    test: () => ['Notifications work', 'This phone will receive guild alerts.'],
+  },
+  fr: {
+    help: (p) => [`${p.name} a besoin d'aide`, `Ressource niveau ${p.level}${p.note ? ' · ' + p.note : ''}. Ouvre pour rejoindre le transport.`],
+    help_join: (p) => [`${p.name} arrive`, `${p.count}/3 renforts sur ta ressource niveau ${p.level}.`],
+    assigned: (p) => [`Cible de guerre : ${p.enemy}`, p.role === 'breaker' ? "Tu dois faire tomber l'objet défensif." : 'Tu dois achever cet ennemi.'],
+    item_down: (p) => [`${p.enemy} : objet tombé`, `${p.name} a fait tomber l'objet. À toi d'achever.`],
+    reset: (p) => ['Tableau réinitialisé', `Tous les ennemis sont tombés. Manche ${p.round} ouverte : on peut réattaquer.`],
+    war_start: (p) => [`Guerre des guildes contre ${p.opponent}`, 'Le tableau est ouvert. Lis le brief et regarde tes cibles.'],
+    brief: (p) => ['Brief de guerre modifié', `${p.name} a modifié le brief. Ouvre le tableau de guerre.`],
+    mention: (p) => [`${p.name} dans #${p.channel}`, p.text],
+    pending: (p) => ['Nouveau membre en attente', `${p.name} demande à rejoindre. Vérifie la liste en jeu, puis valide.`],
+    approved: () => ['Bienvenue', "Ton compte est validé. Tu peux utiliser l'appli."],
+    test: () => ['Les notifications fonctionnent', 'Ce téléphone recevra les alertes de la guilde.'],
+  },
+};
+
+const delSub = db.prepare('DELETE FROM push_subs WHERE id = ?');
+
+/**
+ * Send one notification to a set of users.
+ * @param {number[]} userIds
+ * @param {string} category  key checked against each user's notification preferences
+ * @param {string|null} kind template name in T, or null with opts.raw = [title, body]
+ */
+export async function notify(userIds, category, kind, params = {}, opts = {}) {
+  if (!userIds.length) return 0;
+  const rows = db.prepare(
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth, u.lang, u.notify FROM push_subs s
+     JOIN users u ON u.id = s.user_id
+     WHERE u.status = 'active' AND s.user_id IN (${userIds.map(() => '?').join(',')})`
+  ).all(...userIds);
+  let sent = 0;
+  await Promise.all(rows.map(async (r) => {
+    const prefs = JSON.parse(r.notify || '{}');
+    if (prefs[category] === false) return;
+    const [title, body] = opts.raw || (T[r.lang]?.[kind] || T.en[kind])(params);
+    const payload = JSON.stringify({ title, body: String(body).slice(0, 240), tag: opts.tag || kind, url: opts.url || '/' });
+    try {
+      await webpush.sendNotification(
+        { endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } },
+        payload,
+        { TTL: opts.ttl ?? 3600, urgency: opts.urgent ? 'high' : 'normal' }
+      );
+      sent++;
+    } catch (e) {
+      // 404/410 mean the phone unsubscribed or the subscription expired.
+      if (e.statusCode === 404 || e.statusCode === 410) delSub.run(r.id);
+      else console.error('push failed', e.statusCode || e.code || e.message);
+    }
+  }));
+  return sent;
+}
+
+export const activeUserIds = (exceptId) =>
+  db.prepare("SELECT id FROM users WHERE status = 'active'").all().map((u) => u.id).filter((id) => id !== exceptId);
+export const officerIds = () =>
+  db.prepare("SELECT id FROM users WHERE status = 'active' AND role IN ('leader','officer')").all().map((u) => u.id);

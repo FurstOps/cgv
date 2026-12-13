@@ -1,0 +1,25 @@
+services:
+  guild:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3080:3000"        # the NAS reverse proxy (HTTPS) points to port 3080
+    volumes:
+      - guild-data:/data   # database and chat screenshots
+
+  # Optional self-hosted chat translation. Start it with:
+  #   docker compose --profile translate up -d
+  libretranslate:
+    profiles: ["translate"]
+    image: libretranslate/libretranslate:latest
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: ${TRANSLATE_LANGS:-en,fr,es,pt,de,vi,id,ru,tr}
+      LT_DISABLE_WEB_UI: "true"
+    volumes:
+      - translate-models:/home/libretranslate/.local
+
+volumes:
+  guild-data:
+  translate-models:

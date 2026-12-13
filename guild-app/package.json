@@ -1,0 +1,16 @@
+{
+  "name": "guild-ops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted guild coordination app: help calls, war board, chat, push notifications",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "web-push": "^3.6.7"
+  }
+}

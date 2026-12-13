@@ -1,0 +1,79 @@
+# Guild Ops
+
+Appli web installable (PWA) pour coordonner une guilde Wing Fighter, hébergée sur ton NAS.
+
+- **Aide** : un bouton pour appeler à l'aide sur un transport ou un pillage. Tous les membres reçoivent une notification, trois peuvent répondre « J'arrive ».
+- **Guerre** : tableau des ennemis, brief, attribution des cibles (qui fait tomber l'objet, qui achève), notification quand l'objet est tombé et quand le tableau est réinitialisé.
+- **Tchat** : trois canaux (Général, Guerre, Builds), captures d'écran, mentions `@nom` et `@all`, traduction des messages.
+- **Guilde** : invitations, validation des nouveaux, retrait des partants, rôles, rappels programmés, journal des arrivées et départs.
+
+L'appli ne lit rien dans le jeu (il n'a pas d'API) : tout part d'une action d'un membre ou d'un rappel programmé.
+
+| Aide | Guerre | Tchat |
+|---|---|---|
+| ![Aide](docs/help.png) | ![Guerre](docs/war.png) | ![Tchat](docs/chat.png) |
+
+## Installation sur le NAS
+
+Il faut Docker (Container Manager sur Synology, Container Station sur QNAP).
+
+1. Copie le dossier `guild-app` sur le NAS.
+2. Dans ce dossier, copie `.env.example` en `.env` et renseigne au moins `SETUP_CODE` et `VAPID_SUBJECT` (une vraie adresse e-mail à toi).
+3. Lance l'appli :
+   ```
+   docker compose up -d --build
+   ```
+   Elle écoute sur le port `3080` du NAS.
+4. Publie-la en **HTTPS** sur un nom de domaine (voir ci-dessous). Sans HTTPS, ni l'installation sur l'écran d'accueil ni les notifications ne fonctionnent.
+5. Ouvre l'adresse, saisis le code d'installation et crée le compte du chef.
+
+### HTTPS
+
+Deux façons courantes :
+
+- **Reverse proxy du NAS** : un sous-domaine (par exemple `guilde.ton-domaine.com`) qui pointe vers ta box, le port 443 redirigé vers le NAS, un certificat Let's Encrypt, et une règle de reverse proxy vers `http://localhost:3080`.
+- **Cloudflare Tunnel** : aucun port à ouvrir sur la box, le tunnel publie `http://guild:3000` en HTTPS.
+
+Le NAS doit aussi pouvoir sortir sur Internet : les notifications passent par les serveurs de Google, Apple et Mozilla.
+
+## Faire entrer et sortir les membres
+
+- Un officier crée un lien d'invitation (onglet Guilde), valable 24 h à 7 jours, pour 1 à 10 personnes.
+- Le nouveau s'inscrit avec **son nom en jeu** et reste en attente.
+- Un officier compare le nom à la liste de la guilde dans le jeu, puis valide ou refuse.
+- Quand un joueur quitte la guilde, un officier le retire : sa session, ses notifications et ses attributions de cibles sont supprimées tout de suite. S'il revient, il lui faut une nouvelle invitation et une nouvelle validation.
+
+Seul le chef nomme les officiers et peut transmettre son rôle.
+
+## Notifications sur les téléphones
+
+Chaque membre les active lui-même dans Guilde > Tes réglages.
+
+- **Android** : ouvrir le site dans Chrome, installer l'appli quand c'est proposé, activer les notifications.
+- **iPhone** (iOS 16.4 ou plus) : ouvrir le site dans Safari, Partager > « Sur l'écran d'accueil », ouvrir l'appli depuis son icône, puis activer les notifications. Elles ne fonctionnent pas depuis Safari directement.
+
+Les officiers voient dans la liste des membres qui n'a pas encore activé les notifications.
+
+## Traduction du tchat
+
+Chaque membre choisit sa langue ; un bouton « Traduire » apparaît sous les messages des autres, avec une option de traduction automatique. Deux fournisseurs possibles, à régler dans `.env` :
+
+- `TRANSLATE_PROVIDER=libretranslate` : service gratuit hébergé sur le NAS. Démarre-le avec `docker compose --profile translate up -d`. Il télécharge les modèles au premier lancement et demande environ 2 à 4 Go de RAM selon le nombre de langues (`TRANSLATE_LANGS`).
+- `TRANSLATE_PROVIDER=deepl` : service en ligne, meilleure qualité, clé gratuite jusqu'à 500 000 caractères par mois (`DEEPL_API_KEY`). Les messages traduits sortent alors du NAS.
+
+L'interface existe en anglais et en français. Pour ajouter une langue, copie le bloc `en` dans `public/i18n.js` et traduis-le.
+
+## Sauvegarde et mise à jour
+
+- Toutes les données (base SQLite et captures d'écran) sont dans le volume Docker `guild-data`. Sauvegarde ce volume.
+- Mise à jour : remplace les fichiers puis relance `docker compose up -d --build`. Les données sont conservées.
+
+## Développement
+
+```
+npm install
+SETUP_CODE=test npm start     # http://localhost:3000
+npm test                      # parcours complet de l'API sur une base temporaire
+```
+
+Node 22.13 ou plus. Deux dépendances : `express` et `web-push`.
