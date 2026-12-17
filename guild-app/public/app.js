@@ -1,6 +1,6 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
-import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon } from './visuals.js';
-import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
+import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
+import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
 const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
 
@@ -1051,14 +1051,6 @@ async function viewBuilds() {
   show(nav, state.buildsView === 'catalog' ? catalogView(members) : setupsView(members, slots));
 }
 
-const SETUP_KINDS = ['fighter', 'skin', 'pilot', 'drone', 'sentinel', 'mecha'];
-const setupCard = (s) => h('div', { class: 'setup' },
-  h('div', { class: 'row' }, h('b', { class: 'grow' }, s.name || t('formation_n', { n: s.slot })), s.power ? h('span', { class: 'power' }, fmtPower(s.power)) : null),
-  h('div', { class: 'setup-pics' }, SETUP_KINDS.filter((k) => s[k]).map((k) =>
-    h('figure', {}, portrait(k, s[k], rarityOf(k, s[k]), { size: 's', label: `${t(k)} · ${s[k]}` }), h('figcaption', {}, h('small', {}, t(k)), s[k])))),
-  s.equipment && h('p', { class: 'muted' }, s.equipment),
-  s.note && h('p', { class: 'muted' }, s.note));
-
 function setupsView(members, slots) {
   const mine = members.find((m) => m.id === state.me.id)?.setups || [];
   const others = members.filter((m) => m.id !== state.me.id);
@@ -1068,8 +1060,8 @@ function setupsView(members, slots) {
       h('div', { class: 'card list' }, Array.from({ length: slots }, (_, i) => {
         const s = mine.find((x) => x.slot === i + 1);
         return h('div', { class: 'row setup-row' },
-          s ? h('div', { class: 'grow' }, setupCard(s)) : h('span', { class: 'grow muted' }, t('formation_empty', { n: i + 1 })),
-          h('button', { class: 'btn', onclick: () => openSetupSheet(i + 1, s) }, s ? t('edit') : t('add')));
+          s ? h('div', { class: 'grow' }, setupPanel(s, h('button', { class: 'btn', onclick: () => openSetupSheet(i + 1, s) }, t('edit'))))
+            : [h('span', { class: 'grow muted' }, t('formation_empty', { n: i + 1 })), h('button', { class: 'btn', onclick: () => openSetupSheet(i + 1, s) }, t('add'))]);
       })),
       h('p', { class: 'muted' }, t('formations_hint'))),
     h('section', {}, h('h2', {}, t('guild_formations', { n: others.length })),
@@ -1082,32 +1074,129 @@ function setupsView(members, slots) {
               main?.pilot ? portrait('pilot', main.pilot, rarityOf('pilot', main.pilot), { size: 'xs' }) : avatar(m.username, { role: m.role }),
               h('span', { class: 'grow' }, h('span', { class: `role-${m.role}` }, m.username), meter(best(m), top, { tone: 'gold', label: t('power') })),
               h('span', { class: 'power' }, fmtPower(best(m)))),
-            m.setups.map(setupCard));
+            m.setups.map(setupPanel));
         });
       })())
         : h('p', { class: 'empty' }, t('guild_formations_empty'))),
   ];
 }
 
+// A formation drawn like the game's Formation screen: Fighter block (4 gear pieces around the fighter, then
+// Ultimate, gems, the 3 drones and the engine), Base block (pilot, module, sentinel, 3 mecha souls), attributes.
+const GEAR_POS = [['main', 'missile'], ['aux', 'armor']];
+const STAT_ORDER = ['hp', 'phys_pen', 'main_atk', 'phys_def', 'aux_atk', 'energy_pen', 'missile_atk', 'energy_def'];
+const nfmt = (n) => Number(n || 0).toLocaleString(uiLang);
+const lvBadge = (n) => (n ? h('span', { class: 'fp-lv' }, String(n)) : null);
+const fpTile = (content, { lv, caption, cls = '', title } = {}) => h('div', { class: `fp-tile ${cls}`, title },
+  h('div', { class: 'fp-box' }, content, lvBadge(lv)), caption != null ? h('small', { class: 'fp-cap' }, caption) : null);
+const fpPic = (kind, name, opts = {}) => (name ? portrait(kind, name, rarityOf(kind, name), { size: 's', label: `${t(kind)} · ${name}`, ...opts }) : h('span', { class: 'fp-empty' }, '—'));
+const ribbon = (text) => h('div', { class: 'fp-ribbon' }, h('span', { 'aria-hidden': 'true' }, '◈'), ' ', text);
+
+function setupPanel(s, action) {
+  const d = s.data || {};
+  const gear = d.gear || {};
+  const drones = (d.drones || []).filter((x) => x.name);
+  const mecha = (d.mecha || []).filter((x) => x.name || x.level);
+  const ship = d.skin || d.fighter;
+  const gearTile = (k) => fpTile(gearPic(d.set, k), { lv: gear[k], cls: 'fp-gear-tile', title: `${t(`gear_${k}`)}${gear[k] ? ` · ${t('lv', { n: gear[k] })}` : ''}` });
+  const stats = d.stats || {};
+  const hasStats = STAT_ORDER.some((k) => stats[k]);
+  return h('div', { class: 'fp' },
+    h('div', { class: 'fp-head' },
+      d.pilot ? portrait('pilot', d.pilot, rarityOf('pilot', d.pilot), { size: 's' }) : null,
+      h('div', { class: 'grow' }, h('b', { class: 'fp-name' }, s.name || t('formation_n', { n: s.slot })),
+        s.power ? h('div', { class: 'fp-power' }, h('span', { 'aria-hidden': 'true' }, '⚔ '), nfmt(s.power)) : null),
+      action || null),
+    ribbon(t('formation_section_fighter')),
+    h('div', { class: 'fp-ship' },
+      h('div', { class: 'fp-col' }, GEAR_POS[0].map(gearTile)),
+      h('div', { class: 'fp-center' },
+        ship ? portrait(d.skin ? 'skin' : 'fighter', ship, rarityOf(d.skin ? 'skin' : 'fighter', ship), { size: 'l', label: [d.fighter, d.skin].filter(Boolean).join(' · ') }) : h('span', { class: 'fp-empty big' }, '?'),
+        d.fighter ? h('small', {}, d.fighter, d.skin ? ` · ${d.skin}` : '') : null,
+        d.set ? h('span', { class: 'fp-set' }, t('set_label', { name: d.set, n: d.set_count || 0 })) : null),
+      h('div', { class: 'fp-col' }, GEAR_POS[1].map(gearTile))),
+    h('div', { class: 'fp-row' },
+      fpTile(h('span', { class: 'fp-word' }, t('ultimate')), { lv: d.ultimate, caption: d.ultimate ? t('lv', { n: d.ultimate }) : '', title: t('ultimate') }),
+      fpTile(artImg('/art/gear/gems.webp'), { caption: `${d.gems || 0}/12`, title: t('gems') }),
+      fpTile(h('div', { class: 'fp-trio' }, drones.length ? drones.map((x) => h('span', { class: 'fp-mini' }, fpPic('drone', x.name, { size: 'xs' }), lvBadge(x.level))) : h('span', { class: 'fp-empty' }, '—')),
+        { caption: `${drones.length}/3`, cls: 'fp-wide', title: drones.map((x, i) => `${t(`drone_${i + 1}`)}: ${x.name}${x.level ? ` (${t('lv', { n: x.level })})` : ''}`).join('\n') || t('drones') }),
+      fpTile(enginePic(d.engine?.name), {
+        caption: d.engine?.rank || d.engine?.level ? t('rank_lv', { r: d.engine.rank || '?', l: d.engine.level || '?' }) : t('engine'),
+        title: [t('engine'), d.engine?.name].filter(Boolean).join(' · ') })),
+    ribbon(t('base')),
+    h('div', { class: 'fp-row' },
+      fpTile(fpPic('pilot', d.pilot), { caption: d.pilot || t('pilot'), title: t('pilot') }),
+      fpTile(d.module ? artImg('/art/gear/module.webp') : h('span', { class: 'fp-empty' }, '—'), { caption: d.module || t('module'), title: t('module') }),
+      fpTile(fpPic('sentinel', d.sentinel?.name), { lv: d.sentinel?.level, caption: d.sentinel?.name || t('sentinel'), title: t('sentinel') }),
+      fpTile(h('div', { class: 'fp-trio hex' }, mecha.length ? mecha.map((x) => h('span', { class: 'fp-mini' }, x.name ? fpPic('mecha', x.name, { size: 'xs' }) : h('span', { class: 'fp-empty' }, '?'), lvBadge(x.level))) : h('span', { class: 'fp-empty' }, '—')),
+        { caption: `${mecha.length}/3`, cls: 'fp-wide', title: mecha.map((x) => `${x.name || '?'}${x.level ? ` (${t('lv', { n: x.level })})` : ''}`).join('\n') || t('mecha_souls') })),
+    hasStats ? [ribbon(t('attributes')), h('dl', { class: 'fp-stats' }, STAT_ORDER.map((k) => h('div', { class: ['hp', 'phys_def', 'energy_def', 'missile_atk'].includes(k) ? 'big' : null }, h('dt', {}, t(`stat_${k}`)), h('dd', {}, nfmt(stats[k])))))] : null,
+    s.note ? h('p', { class: 'muted' }, s.note) : null);
+}
+// Gear, engine, gems and module pictures cropped from Fred's Formation screenshot (17/12/2026); emoji otherwise.
+const GEAR_SETS = new Set(['conquerant']);
+const ENGINE_ART = new Set(['moteur-de-refraction-prismatique']);
+const GEAR_GLYPH = { main: '🔫', aux: '🗡', missile: '🚀', armor: '🛡' };
+const artImg = (src) => h('img', { src, alt: '', loading: 'lazy', decoding: 'async', class: 'fp-img' });
+const gearPic = (set, k) => (GEAR_SETS.has(slug(set || '')) ? artImg(`/art/gear/${slug(set)}-${k}.webp`) : h('span', { class: 'fp-glyph' }, GEAR_GLYPH[k]));
+const enginePic = (name) => (ENGINE_ART.has(slug(name || '')) ? artImg(`/art/gear/${slug(name)}.webp`) : h('span', { class: 'fp-glyph' }, '🔥'));
+
+// Form names like "drones.1.level" become nested objects/arrays.
+function nest(entries) {
+  const out = {};
+  for (const [path, raw] of entries) {
+    const keys = path.split('.');
+    let o = out;
+    keys.forEach((k, i) => {
+      if (i === keys.length - 1) { o[k] = raw; return; }
+      o[k] ??= /^\d+$/.test(keys[i + 1]) ? [] : {};
+      o = o[k];
+    });
+  }
+  return out;
+}
+
 function openSetupSheet(slot, s = {}) {
+  const d = s.data || {};
   const lists = Object.entries(CATALOG).map(([kind, items]) =>
     h('datalist', { id: `dl-${kind}` }, items.map((x) => h('option', { value: x.name }))));
-  const pick = (kind) => {
-    const pic = h('span', { class: 'pick-pic' }, portrait(kind, s[kind] || '?', rarityOf(kind, s[kind]), { size: 'xs' }));
-    const input = h('input', { name: kind, list: `dl-${kind}`, maxLength: 40, value: s[kind] || '', autocomplete: 'off',
+  const num = (name, value, max, label) => h('label', { class: 'field mini' }, h('span', {}, label),
+    h('input', { name, type: 'number', min: 0, max, inputMode: 'numeric', value: value || '' }));
+  const pick = (kind, name, value, label = t(kind)) => {
+    const pic = h('span', { class: 'pick-pic' }, portrait(kind, value || '?', rarityOf(kind, value), { size: 'xs' }));
+    const input = h('input', { name, list: `dl-${kind}`, maxLength: 40, value: value || '', autocomplete: 'off',
       oninput: (e) => pic.replaceChildren(portrait(kind, e.target.value || '?', rarityOf(kind, e.target.value), { size: 'xs' })) });
-    return field(t(kind), h('div', { class: 'pick-row' }, pic, input));
+    return field(label, h('div', { class: 'pick-row' }, pic, input));
   };
+  const withLevel = (kind, base, x = {}, label) => h('div', { class: 'fp-pair' }, pick(kind, `${base}.name`, x.name, label), num(`${base}.level`, x.level, 999, t('level')));
+  const group = (title, ...kids) => h('fieldset', { class: 'fp-fs' }, h('legend', {}, title), ...kids);
   sheet(t('formation_n', { n: slot }), (close) => h('form', { onsubmit: act(async (e) => {
-    const f = Object.fromEntries(new FormData(e.target));
-    await api('PUT', `/api/setups/${slot}`, { ...f, power: parsePower(f.power) });
+    const { name, power, note, ...rest } = Object.fromEntries(new FormData(e.target));
+    await api('PUT', `/api/setups/${slot}`, { name, note, power: parsePower(power), data: nest(Object.entries(rest)) });
     close(); renderTab();
   }) },
     lists,
+    h('datalist', { id: 'dl-engine' }, ENGINES.map((x) => h('option', { value: x.name }))),
     field(t('formation_name'), h('input', { name: 'name', maxLength: 40, value: s.name || '', placeholder: t('formation_name_ph') })),
     field(t('power'), h('input', { name: 'power', value: s.power || '', placeholder: '54348478', inputMode: 'decimal' })),
-    pick('fighter'), pick('skin'), pick('pilot'), pick('drone'), pick('sentinel'), pick('mecha'),
-    field(t('equipment'), h('textarea', { name: 'equipment', rows: 2, maxLength: 200, value: s.equipment || '', placeholder: t('equipment_ph') })),
+    group(t('formation_section_fighter'),
+      pick('fighter', 'fighter', d.fighter), pick('skin', 'skin', d.skin),
+      h('div', { class: 'fp-pair' }, field(t('set_name'), h('input', { name: 'set', maxLength: 40, value: d.set || '', placeholder: 'Conquérant' })), num('set_count', d.set_count, 5, t('set_count'))),
+      h('div', { class: 'fp-grid4' }, GEAR.map((k) => num(`gear.${k}`, d.gear?.[k], 999, t(`gear_${k}`)))),
+      h('div', { class: 'fp-pair' }, num('ultimate', d.ultimate, 999, t('ultimate')), num('gems', d.gems, 12, `${t('gems')} (/12)`))),
+    group(t('drones'), [0, 1, 2].map((i) => withLevel('drone', `drones.${i}`, d.drones?.[i], t(`drone_${i + 1}`)))),
+    group(t('engine'),
+      field(t('engine'), h('input', { name: 'engine.name', list: 'dl-engine', maxLength: 60, value: d.engine?.name || '', autocomplete: 'off' })),
+      h('div', { class: 'fp-pair' }, num('engine.rank', d.engine?.rank, 99, t('engine_rank')), num('engine.level', d.engine?.level, 999, t('level'))),
+      h('small', { class: 'muted' }, t('engine_hint'))),
+    group(t('base'),
+      pick('pilot', 'pilot', d.pilot),
+      field(t('module'), h('input', { name: 'module', maxLength: 40, value: d.module || '' })),
+      withLevel('sentinel', 'sentinel', d.sentinel)),
+    group(t('mecha_souls'), [0, 1, 2].map((i) => withLevel('mecha', `mecha.${i}`, d.mecha?.[i], t('mecha_n', { n: i + 1 })))),
+    h('details', { class: 'fp-fs', open: STATS.some((k) => d.stats?.[k]) }, h('summary', {}, t('attributes')),
+      h('div', { class: 'fp-grid2' }, STATS.map((k) => h('label', { class: 'field mini' }, h('span', {}, t(`stat_${k}`)),
+        h('input', { name: `stats.${k}`, type: 'number', min: 0, inputMode: 'numeric', value: d.stats?.[k] || '' }))))),
     field(t('note'), h('textarea', { name: 'note', rows: 2, maxLength: 200, value: s.note || '' })),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
     s.slot && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
@@ -1115,12 +1204,21 @@ function openSetupSheet(slot, s = {}) {
       await api('DELETE', `/api/setups/${slot}`); close(); renderTab();
     }) }, t('formation_clear'))));
 }
+const GEAR = ['main', 'aux', 'missile', 'armor'];
+const STATS = ['hp', 'main_atk', 'aux_atk', 'missile_atk', 'phys_def', 'energy_def', 'phys_pen', 'energy_pen'];
 
 function catalogView(members) {
   // How many members run each pilot / drone / sentinel in at least one formation.
   const used = { fighter: new Map(), skin: new Map(), pilot: new Map(), drone: new Map(), sentinel: new Map(), mecha: new Map() };
   for (const m of members) for (const kind of Object.keys(used)) {
-    for (const name of new Set(m.setups.map((s) => s[kind]).filter(Boolean))) used[kind].set(name, (used[kind].get(name) || 0) + 1);
+    const names = m.setups.flatMap((s) => {
+      const d = s.data || {};
+      if (kind === 'drone') return (d.drones || []).map((x) => x.name);
+      if (kind === 'mecha') return (d.mecha || []).map((x) => x.name);
+      if (kind === 'sentinel') return [d.sentinel?.name];
+      return [d[kind] ?? s[kind]];
+    });
+    for (const name of new Set(names.filter(Boolean))) used[kind].set(name, (used[kind].get(name) || 0) + 1);
   }
   const kind = state.catalogKind;
   const nav = subtabs(CATALOG_KINDS.map((k) => [k, t(`cat_${k}`)]), kind, (k) => { state.catalogKind = k; state.catalogQuery = ''; renderTab(); });

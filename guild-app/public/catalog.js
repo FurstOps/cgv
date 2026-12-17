@@ -166,3 +166,7 @@ export const GEMS = [
   gem('support', null, 'Attack against air enemies (players included), and less damage taken from flying units (players included)',
     'Attaque contre les ennemis aériens (joueurs compris), et moins de dégâts subis des unités de vol (joueurs comprises)', 'Lv 6: +480 / 6%'),
 ];
+
+// Engines seen in the game (Formation > Engine). All engines share the same rank and level; only the equipped one
+// counts. Only the names on Fred's screenshots of 17/12/2026 so far.
+export const ENGINES = [{ name: 'Moteur de réfraction prismatique', rarity: 'orange' }];

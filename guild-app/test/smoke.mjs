@@ -111,6 +111,20 @@ async function run() {
   assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].mecha, 'Libellule');
   assert.equal(sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].fighter, 'Conquérant');
   assert.equal(sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].skin, 'Corgi');
+  // Formation panel: 3 drones, 3 mecha souls, engine rank, like the game.
+  const xf1 = sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].data;
+  assert.deepEqual(xf1.drones.map((x) => x.name), ['Sagittaire', 'Fourneau', 'Lyre']);
+  assert.deepEqual([xf1.engine.rank, xf1.engine.level, xf1.gear.armor, xf1.stats.hp], [14, 75, 315, 1032672]);
+  assert.equal(xf1.mecha.length, 3);
+  assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].data.drones[0].name, 'Ninja'); // flat fields still work
+  await mem.ok('PUT', '/api/setups/2', { name: 'PvP', power: 5e7, data: {
+    fighter: 'Thor', gear: { main: 300, aux: 1e6 }, drones: [{ name: 'Lyre', level: '120' }, { name: 'Ninja', level: 90 }],
+    engine: { name: 'Moteur de réfraction prismatique', rank: '12', level: 70 }, mecha: [{ name: 'Fée', level: 9 }, {}, { name: 'Pieuvre', level: 3 }, { name: 'extra' }],
+    sentinel: { name: 'Roc', level: 50 } } });
+  const z2 = (await mem.ok('GET', '/api/setups')).members.find((m) => m.username === 'Zinc80').setups.find((s) => s.slot === 2);
+  assert.deepEqual([z2.data.gear.main, z2.data.gear.aux, z2.data.drones[0].level, z2.data.engine.rank, z2.data.mecha.length, z2.drone, z2.mecha, z2.sentinel],
+    [300, 0, 120, 12, 3, 'Lyre', 'Fée', 'Roc']);
+  await mem.refused(400, 'PUT', '/api/setups/3', { data: { drones: [{}, {}, {}] } });
   assert.equal(sm[0].username, '⁓XFRΞSS⁓'); // sorted by best power
   await lead.ok('POST', `/api/members/${sm[0].id}/remove`); // keep the member counts below unchanged
   assert.equal((await lead.ok('GET', '/api/setups')).members.length, 1);
