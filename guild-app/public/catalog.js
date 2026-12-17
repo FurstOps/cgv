@@ -62,6 +62,9 @@ export const COMBOS = [
   { name: "Ouverture d'Oméga", stat: 'pvp_dmg', value: '+3%', sentinels: ['Griffes Fendes', 'Raid', 'Armure Lourde', 'Plume Rapide'] },
 ];
 
+// Sentinel grades by frame colour (Fred, 17/12/2026). Green has no grade given yet.
+const SENTINEL_GRADES = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N' };
+
 // Sentinels: every one that appears in a combination.
 export const SENTINELS = [
   ...list('red', ['Bombardier', 'Griffes Fendes', 'Raid', 'Armure Lourde', 'Plume Rapide']),
@@ -69,7 +72,7 @@ export const SENTINELS = [
   ...list('purple', ['Astre Illusoire', 'Shadeguard', 'Bouclier Sacré', 'Aile Cendrée', 'Dragontooth']),
   ...list('blue', ['Armure Barbare', 'Coup Fulgurant', 'Pointe Épineuse']),
   ...list('green', ['Stormquill', 'Étoile Guidante']),
-].map((s) => ({ ...s, combo: COMBOS.find((c) => c.sentinels.includes(s.name))?.name }));
+].map((s) => ({ ...s, grade: SENTINEL_GRADES[s.rarity], combo: COMBOS.find((c) => c.sentinels.includes(s.name))?.name }));
 
 
 // Mecha souls: the hexagon slot under Base in Formation. Skill numbers are those shown at the skill level
