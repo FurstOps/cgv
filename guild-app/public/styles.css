@@ -193,3 +193,23 @@ dialog.sheet[open] { animation: rise .18s ease-out; }
 #toast.bad { background: var(--crest); color: #fff; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* hyper battlefield */
+.objective { border-left: 4px solid var(--rivet); }
+.objective.attack { border-left-color: var(--crest); }
+.objective.defend { border-left-color: var(--clear); }
+.objective.focus { box-shadow: 0 0 0 2px var(--signal); }
+.objective.alert { background: #3a1a20; animation: bf-pulse 1.4s ease-in-out 3; }
+.objective.mine .enemy-head h3::after { content: ' ★'; color: var(--signal); }
+.tag.focus { background: var(--signal); color: var(--hangar); }
+.tag.alert { background: var(--crest); color: var(--bone); }
+.post-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: .6rem 0; }
+.post-list .who { display: inline-flex; align-items: center; gap: .25rem; background: var(--hangar); padding: .2rem .55rem; border-radius: 4px; font-size: .85rem; }
+.post-list .who.me { color: var(--signal); font-weight: 600; }
+.post-list .x { background: none; border: 0; color: var(--haze); font-size: 1rem; line-height: 1; padding: 0 .1rem; cursor: pointer; }
+.todo.alarm { border-color: var(--crest); background: #2a1418; }
+.todo.alarm .todo-item.ready .btn { background: var(--crest); border-color: var(--crest); color: var(--bone); }
+.check { display: flex; gap: .5rem; align-items: center; margin: .25rem 0 1rem; }
+@keyframes bf-pulse { 50% { box-shadow: 0 0 0 3px var(--crest); } }
+@media (prefers-reduced-motion: reduce) { .objective.alert { animation: none; } }
+.todo-item.ready .btn.danger { background: var(--crest); border-color: var(--crest); color: var(--bone); }

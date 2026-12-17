@@ -4,6 +4,7 @@ Appli web installable (PWA) pour coordonner une guilde Wing Fighter, hébergée 
 
 - **Aide** : un bouton pour appeler à l'aide sur un transport ou un pillage. Tous les membres reçoivent une notification, trois peuvent répondre « J'arrive ».
 - **Guerre** : tableau des ennemis, brief, attribution des cibles (qui fait tomber l'objet, qui achève), notification quand l'objet est tombé et quand le tableau est réinitialisé.
+- **Bataille** : tableau du Champ de Bataille Surpuissant (tournoi du samedi). Les officiers listent les cibles à attaquer et les positions à tenir ; chacun prend un poste (« J'attaque » / « Je défends »), les officiers placent ceux qui n'ont pas de poste, donnent le **focus** (notification à tous), et n'importe qui peut lancer « On est attaqués ! » sur une position, ce qui prévient ses défenseurs, les officiers et les membres libres. « Pris » transforme une cible en position à tenir, « Perdu » l'inverse. D'une semaine à l'autre, la liste des cibles peut être gardée.
 - **Tchat** : trois canaux (Général, Guerre, Builds), captures d'écran, mentions `@nom` et `@all`, traduction des messages.
 - **Guilde** : invitations, validation des nouveaux, retrait des partants, rôles, rappels programmés, journal des arrivées et départs.
 
