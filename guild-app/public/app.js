@@ -221,10 +221,11 @@ async function viewHelp() {
       const full = r.helpers.length >= max;
       return h('article', { class: `card request${mine ? ' mine' : ''}` },
         h('div', { class: 'request-head' },
-          h('span', { class: 'level' }, String(r.level)),
+          lootIcon(r.kind, r.level),
           h('div', {},
             h('h3', {}, mine ? t('your_call') : r.username),
-            h('p', { class: 'muted' }, [t('level_n', { n: r.level }), r.note, t('expires_in', { t: fmtLeft(r.expires_at) })].filter(Boolean).join(', '))),
+            h('p', { class: 'loot-line' }, `${t(`loot_${r.kind}`)} · ${t('level_n', { n: r.level })}`),
+            h('p', { class: 'muted' }, [r.note, t('expires_in', { t: fmtLeft(r.expires_at) })].filter(Boolean).join(', '))),
         ),
         h('div', { class: 'slots' }, Array.from({ length: max }, (_, i) =>
           h('span', { class: r.helpers[i] ? 'slot filled' : 'slot' }, r.helpers[i]?.username || ''))),
@@ -239,16 +240,28 @@ async function viewHelp() {
     : h('p', { class: 'empty' }, t('no_calls'));
   show(callBtn, h('h2', {}, t('open_calls')), list);
 }
+// What a loot container can hold in the pillage screen. Keep in sync with LOOT_KINDS in server/index.js.
+const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'other'];
+const lootIcon = (kind, level) => h('span', { class: `loot loot-${kind}` },
+  kind === 'other' ? h('span', { class: 'loot-q' }, '?') : h('img', { src: `/icons/loot/${kind}.webp`, alt: '' }),
+  level ? h('span', { class: 'loot-level' }, String(level)) : null);
+const lootPicker = (selected) =>
+  h('div', { class: 'loot-picker' }, LOOT_KINDS.map((kind) =>
+    h('label', { class: 'loot-choice' },
+      h('input', { type: 'radio', name: 'kind', value: kind, checked: kind === selected, required: true }),
+      h('span', {}, lootIcon(kind), h('small', {}, t(`loot_${kind}`))))));
+
 function openCallSheet() {
   sheet(t('call_help'), (close) => h('form', { onsubmit: act(async (e) => {
     const f = new FormData(e.target);
-    await api('POST', '/api/help', { level: Number(f.get('level')), minutes: Number(f.get('minutes')), note: f.get('note') });
+    await api('POST', '/api/help', { kind: f.get('kind'), level: Number(f.get('level')), minutes: Number(f.get('minutes')), note: f.get('note') });
     close();
   }) },
+    h('div', { class: 'field' }, h('span', {}, t('loot_kind')), lootPicker(LOOT_KINDS.includes(localStorage.lastKind) ? localStorage.lastKind : null)),
     h('div', { class: 'field' }, h('span', {}, t('resource_level')), chips('level', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, String(n)]), Number(localStorage.lastLevel) || 4)),
     h('div', { class: 'field' }, h('span', {}, t('keep_open')), chips('minutes', [15, 30, 60, 120].map((n) => [n, t('minutes', { n })]), 30)),
     field(t('note_optional'), h('input', { name: 'note', maxLength: 80, placeholder: t('note_ph') })),
-    h('button', { class: 'btn primary wide', type: 'submit', onclick: (e) => { localStorage.lastLevel = new FormData(e.target.form).get('level'); } }, t('send_call')),
+    h('button', { class: 'btn primary wide', type: 'submit', onclick: (e) => { const f = new FormData(e.target.form); localStorage.lastLevel = f.get('level'); if (f.get('kind')) localStorage.lastKind = f.get('kind'); } }, t('send_call')),
   ));
 }
 
