@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { db, now, tx, audit, getSetting, setSetting, UPLOAD_DIR } from './db.js';
 import { notify, vapidPublicKey, activeUserIds, officerIds } from './push.js';
 import { translate, translateEnabled } from './translate.js';
+import { mountBattlefield } from './battlefield.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
@@ -675,6 +676,9 @@ app.post('/api/war/:id/end', officer, (req, res) => {
   broadcast('war');
   res.json({ ok: true });
 });
+
+// ---------- hyper battlefield ----------
+mountBattlefield(app, { active, officer, isOfficer, broadcast, str, fail });
 
 // ---------- reminders ----------
 app.get('/api/reminders', active, (req, res) => {

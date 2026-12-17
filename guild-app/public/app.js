@@ -1,5 +1,7 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
 
+const TABS = ['help', 'war', 'battle', 'chat', 'guild'];
+
 // ---------- tiny helpers ----------
 const $app = document.getElementById('app');
 const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'help', channel: 'general', members: [], pushOn: false };
@@ -78,7 +80,7 @@ async function boot() {
   document.title = `${state.config.guildShort} Ops`;
   try { await loadMe(); } catch { state.me = null; }
   const [tab, sub] = location.hash.slice(1).split('/');
-  if (['help', 'war', 'chat', 'guild'].includes(tab)) state.tab = tab;
+  if (TABS.includes(tab)) state.tab = tab;
   if (sub) state.channel = sub;
   render();
   if ('serviceWorker' in navigator) {
@@ -93,7 +95,7 @@ async function loadMe() {
 }
 window.addEventListener('hashchange', () => {
   const [tab, sub] = location.hash.slice(1).split('/');
-  if (!['help', 'war', 'chat', 'guild'].includes(tab)) return;
+  if (!TABS.includes(tab)) return;
   if (sub) state.channel = sub;
   if (tab !== state.tab || sub) { state.tab = tab; if (state.me?.status === 'active') renderTab(); }
 });
@@ -156,6 +158,7 @@ const ICONS = {
   help: 'M12 3 2 20h20L12 3Zm0 6v5m0 3v.5',
   war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   chat: 'M4 5h16v11H9l-5 4V5Z',
+  battle: 'M5 21V4m0 0h11l-2 4 2 4H5',
   guild: 'M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.500 8-9V6l-8-3Z',
 };
 const icon = (name) => {
@@ -170,12 +173,12 @@ let $view;
 const show = (...nodes) => $view.replaceChildren(...nodes.flat().filter(Boolean));
 function renderShell() {
   $view = h('main', { class: 'view' });
-  const nav = h('nav', { class: 'tabs' }, ['help', 'war', 'chat', 'guild'].map((tab) =>
+  const nav = h('nav', { class: 'tabs' }, TABS.map((tab) =>
     h('a', { href: `#${tab}`, 'data-tab': tab, onclick: () => { state.tab = tab; renderTab(); } }, icon(tab), h('span', {}, t(`tab_${tab}`)), h('i', { class: 'dot' }))));
   $app.replaceChildren($view, nav);
   renderTab();
 }
-const badges = { help: false, war: false, chat: false, guild: false };
+const badges = { help: false, war: false, battle: false, chat: false, guild: false };
 function setBadge(tab, on) {
   badges[tab] = on && state.tab !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
@@ -184,7 +187,7 @@ function renderTab() {
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
   setBadge(state.tab, false);
   $view.className = `view view-${state.tab}`;
-  ({ help: viewHelp, war: viewWar, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+  ({ help: viewHelp, war: viewWar, battle: viewBattle, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
 }
 
 // ---------- live updates ----------
@@ -198,6 +201,11 @@ function connectEvents() {
     const d = JSON.parse(e.data);
     if (d.reset) toast(t('board_reset', { n: d.round }));
     refresh('war')();
+  });
+  events.addEventListener('bf', (e) => {
+    const d = JSON.parse(e.data);
+    if (d.alert) toast(t('bf_alert_toast', { name: d.alert }), true);
+    refresh('battle')();
   });
   events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); });
   events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
@@ -373,6 +381,133 @@ function openEnemySheet(e) {
     field(t('note'), h('input', { name: 'note', value: e.note, maxLength: 120 })),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
     h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => { await api('DELETE', `/api/enemies/${e.id}`); close(); }) }, t('delete'))));
+}
+
+// ---------- hyper battlefield ----------
+const toLocalInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+// Next Saturday 12:00 UTC+0 as a starting suggestion; the real time shows in-game after signup.
+function nextSaturday() {
+  const d = new Date(); d.setUTCHours(12, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || (d < new Date() ? 7 : 0)));
+  return d.getTime();
+}
+async function viewBattle() {
+  const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), isOfficer() ? loadMembers() : null]);
+  if (state.tab !== 'battle') return;
+  if (!b) {
+    return show(
+      h('p', { class: 'empty' }, t('bf_none'), isOfficer() ? ' ' + t('bf_none_officer') : ''),
+      isOfficer() && openBattleForm(),
+    );
+  }
+  const me = state.me.id;
+  const officer = isOfficer();
+  const post = (o, uid) => act(() => api('POST', `/api/objectives/${o.id}/post`, uid ? { user_id: uid } : {}));
+  const unpost = (uid) => act(() => api('POST', `/api/bf/${b.id}/unpost`, uid ? { user_id: uid } : {}));
+  const patch = (o, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('PATCH', `/api/objectives/${o.id}`, body); });
+  const alarm = (o) => act(async () => {
+    const r = await api('POST', `/api/objectives/${o.id}/alert`, {});
+    toast(r.notified ? t('bf_alert_sent') : t('bf_alert_already'));
+  });
+  const attack = b.objectives.filter((o) => o.side === 'attack');
+  const defend = b.objectives.filter((o) => o.side === 'defend');
+  const mine = b.objectives.find((o) => o.id === b.my_post);
+  const alerts = defend.filter((o) => o.alert_live);
+
+  const card = (o) => {
+    const here = o.id === b.my_post;
+    return h('article', { class: `card objective ${o.side}${o.focus ? ' focus' : ''}${o.alert_live ? ' alert' : ''}${here ? ' mine' : ''}` },
+      h('div', { class: 'enemy-head' },
+        h('h3', {}, o.name),
+        o.focus ? h('span', { class: 'tag focus' }, t('bf_focus_tag')) : null,
+        o.alert_live ? h('span', { class: 'tag alert' }, t('bf_under_attack')) : null,
+        h('span', { class: 'muted' }, t(o.side === 'attack' ? 'bf_n_attackers' : 'bf_n_defenders', { n: o.members.length }))),
+      o.note && h('p', { class: 'muted' }, o.note),
+      o.alert_live && o.alert_by_name ? h('p', { class: 'muted' }, t('bf_alert_by', { name: o.alert_by_name, time: fmtTime(o.alert_at) })) : null,
+      h('div', { class: 'post-list' }, o.members.length
+        ? o.members.map((m) => h('span', { class: `who${m.id === me ? ' me' : ''}` }, m.username,
+          officer && m.id !== me ? h('button', { class: 'x', title: t('bf_unpost'), 'aria-label': t('bf_unpost'), onclick: unpost(m.id) }, '×') : null))
+        : h('span', { class: 'muted' }, t('bf_nobody'))),
+      h('div', { class: 'row wrap' },
+        here ? h('button', { class: 'btn quiet', onclick: unpost() }, t('bf_leave_post'))
+          : h('button', { class: 'btn primary', onclick: post(o) }, t(o.side === 'attack' ? 'bf_join_attack' : 'bf_join_defend')),
+        o.side === 'defend' && h('button', { class: 'btn danger', onclick: alarm(o) }, t('bf_sound_alarm')),
+        h('span', { class: 'grow' }),
+        officer && o.side === 'attack' && h('button', { class: 'btn', onclick: patch(o, { focus: !o.focus }) }, t(o.focus ? 'bf_unfocus' : 'bf_set_focus')),
+        officer && o.side === 'attack' && h('button', { class: 'btn', onclick: patch(o, { side: 'defend' }) }, t('bf_taken')),
+        officer && o.side === 'defend' && o.alert_live && h('button', { class: 'btn', onclick: patch(o, { clear_alert: true }) }, t('bf_all_clear')),
+        officer && o.side === 'defend' && h('button', { class: 'btn', onclick: patch(o, { side: 'attack' }) }, t('bf_lost')),
+        officer && h('button', { class: 'btn quiet', onclick: () => openObjectiveSheet(o) }, t('edit'))),
+    );
+  };
+
+  show(
+    h('header', { class: 'war-head' },
+      b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) })) : null,
+      h('h1', {}, b.title)),
+    alerts.length ? h('section', { class: 'todo alarm' }, alerts.map((o) =>
+      h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t('bf_alert_banner', { name: o.name, n: o.members.length })),
+        o.id !== b.my_post && h('button', { class: 'btn primary', onclick: post(o) }, t('bf_go_defend'))))) : null,
+    h('section', { class: 'todo' }, h('h2', {}, t('bf_my_post')),
+      mine
+        ? h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t(mine.side === 'attack' ? 'bf_you_attack' : 'bf_you_defend', { name: mine.name })),
+          mine.side === 'defend' && h('button', { class: 'btn danger', onclick: alarm(mine) }, t('bf_sound_alarm')))
+        : h('p', { class: 'muted' }, t('bf_no_post'))),
+    h('section', { class: 'brief' },
+      h('h2', {}, t('bf_plan')),
+      h('p', { class: b.brief ? 'brief-text' : 'muted' }, b.brief || t('brief_empty')),
+      officer && h('button', { class: 'link', onclick: () => openBattleBrief(b) }, t('edit_brief'))),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('bf_targets')), h('span', { class: 'muted' }, String(attack.length))),
+    attack.length ? attack.map(card) : h('p', { class: 'muted' }, t('bf_no_targets')),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('bf_hold')), h('span', { class: 'muted' }, String(defend.length))),
+    defend.length ? defend.map(card) : h('p', { class: 'muted' }, t('bf_no_hold')),
+    officer && b.free.length ? h('section', {}, h('h2', {}, t('bf_free', { n: b.free.length })),
+      h('div', { class: 'card list' }, b.free.map((m) => h('div', { class: 'row' },
+        h('span', { class: 'grow' }, m.username),
+        b.objectives.length ? h('select', { 'aria-label': t('bf_place', { name: m.username }), onchange: (e) => { if (e.target.value) post({ id: e.target.value }, m.id)(); } },
+          h('option', { value: '' }, t('bf_place_ph')),
+          b.objectives.map((o) => h('option', { value: String(o.id) }, `${o.side === 'attack' ? '⚔' : '🛡'} ${o.name}`))) : null)))) : null,
+    officer && h('div', { class: 'officer-tools' },
+      h('button', { class: 'btn wide', onclick: () => openAddObjectives(b, 'attack') }, t('bf_add_targets')),
+      h('button', { class: 'btn wide', onclick: () => openAddObjectives(b, 'defend') }, t('bf_add_hold')),
+      h('button', { class: 'btn quiet wide', onclick: () => sheet(t('bf_new'), (close) => openBattleForm(close, true)) }, t('bf_next')),
+      h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('bf_end_confirm'))) await api('POST', `/api/bf/${b.id}/end`); }) }, t('bf_end'))),
+  );
+}
+function openBattleForm(close, hasPrev = false) {
+  return h('form', { class: close ? '' : 'card', onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    const when = f.get('starts_at') ? new Date(f.get('starts_at')).getTime() : null;
+    await api('POST', '/api/bf', { title: f.get('title'), starts_at: when, keep_objectives: f.get('keep') === 'on' });
+    close?.();
+  }) },
+    field(t('title'), h('input', { name: 'title', required: true, maxLength: 60, value: t('bf_default_title') })),
+    field(t('when'), h('input', { name: 'starts_at', type: 'datetime-local', value: toLocalInput(nextSaturday()) }), t('bf_when_hint')),
+    hasPrev && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'keep', checked: true }), h('span', {}, t('bf_keep'))),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('bf_open')));
+}
+function openBattleBrief(b) {
+  sheet(t('edit_brief'), (close) => h('form', { onsubmit: act(async (e) => { await api('PATCH', `/api/bf/${b.id}`, { brief: new FormData(e.target).get('brief') }); close(); }) },
+    h('textarea', { name: 'brief', rows: 9, maxLength: 4000, placeholder: t('bf_plan_ph'), value: b.brief }),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))));
+}
+function openAddObjectives(b, side) {
+  sheet(t(side === 'attack' ? 'bf_add_targets' : 'bf_add_hold'), (close) => h('form', { onsubmit: act(async (e) => { await api('POST', `/api/bf/${b.id}/objectives`, { side, text: new FormData(e.target).get('text') }); close(); }) },
+    h('p', { class: 'muted' }, t('bf_add_hint')),
+    h('textarea', { name: 'text', rows: 7, required: true, placeholder: t(side === 'attack' ? 'bf_add_ph_attack' : 'bf_add_ph_defend') }),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))));
+}
+function openObjectiveSheet(o) {
+  sheet(t('edit'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    await api('PATCH', `/api/objectives/${o.id}`, { name: f.get('name'), note: f.get('note'), side: f.get('side') });
+    close();
+  }) },
+    field(t('name'), h('input', { name: 'name', value: o.name, required: true, maxLength: 40 })),
+    h('div', { class: 'field' }, h('span', {}, t('bf_side')), chips('side', [['attack', t('bf_side_attack')], ['defend', t('bf_side_defend')]], o.side)),
+    field(t('note'), h('input', { name: 'note', value: o.note, maxLength: 120, placeholder: t('bf_note_ph') })),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
+    h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => { if (confirm(t('bf_delete_confirm', { name: o.name }))) { await api('DELETE', `/api/objectives/${o.id}`); close(); } }) }, t('delete'))));
 }
 
 // ---------- chat ----------

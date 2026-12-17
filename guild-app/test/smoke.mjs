@@ -125,6 +125,43 @@ async function run() {
   assert.ok(war.enemies.every((e) => e.state === 'alive' && e.item === 'unknown'));
   assert.equal(war.enemies[0].breaker, 'Zinc80'); // assignments survive a reset
 
+
+  // hyper battlefield
+  await mem.refused(403, 'POST', '/api/bf', { title: 'Hyper' });
+  await lead.ok('POST', '/api/bf', { title: 'Hyper', starts_at: Date.now() + 864e5 });
+  let { battle } = await mem.ok('GET', '/api/bf');
+  assert.equal(battle.free.length, 2);
+  await mem.refused(403, 'POST', `/api/bf/${battle.id}/objectives`, { text: 'X' });
+  await lead.ok('POST', `/api/bf/${battle.id}/objectives`, { side: 'attack', text: 'North fortress\nEnemy base 3' });
+  await lead.ok('POST', `/api/bf/${battle.id}/objectives`, { side: 'defend', text: 'Home base' });
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  const [north, enemy3] = battle.objectives.filter((o) => o.side === 'attack');
+  const home = battle.objectives.find((o) => o.side === 'defend');
+  await mem.ok('POST', `/api/objectives/${home.id}/post`);
+  await mem.refused(403, 'POST', `/api/objectives/${north.id}/post`, { user_id: 1 }); // members place only themselves
+  await lead.ok('POST', `/api/objectives/${north.id}/post`);
+  await mem.refused(400, 'POST', `/api/objectives/${north.id}/alert`); // only a held position raises the alarm
+  assert.equal((await lead.ok('POST', `/api/objectives/${home.id}/alert`)).notified, true);
+  assert.equal((await mem.ok('POST', `/api/objectives/${home.id}/alert`)).notified, false); // cooldown
+  await mem.refused(403, 'PATCH', `/api/objectives/${enemy3.id}`, { focus: true });
+  await lead.ok('PATCH', `/api/objectives/${north.id}`, { focus: true });
+  await lead.ok('PATCH', `/api/objectives/${enemy3.id}`, { focus: true }); // one focus at a time
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  assert.deepEqual(battle.objectives.filter((o) => o.focus).map((o) => o.name), ['Enemy base 3']);
+  assert.equal(battle.objectives.find((o) => o.id === home.id).alert_live, true);
+  assert.equal(battle.my_post, home.id);
+  assert.equal(battle.free.length, 0);
+  await lead.ok('PATCH', `/api/objectives/${north.id}`, { side: 'defend' }); // taken: now ours to hold
+  await lead.ok('POST', `/api/objectives/${north.id}/post`, { user_id: pendingId }); // officer moves a member
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  assert.equal(battle.my_post, north.id);
+  assert.deepEqual(battle.objectives.find((o) => o.id === north.id).members.map((m) => m.username).sort(), ['Trainer', 'Zinc80']);
+  await mem.ok('POST', `/api/bf/${battle.id}/unpost`);
+  await lead.ok('POST', '/api/bf', { title: 'Hyper week 2', keep_objectives: true });
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  assert.equal(battle.objectives.length, 3);
+  assert.equal(battle.free.length, 2); // posts start empty each week
+
   // chat, translation, screenshots
   const ch = (await mem.ok('GET', '/api/me')).channels;
   assert.deepEqual(ch.map((x) => x.slug), ['general', 'war', 'builds']);
