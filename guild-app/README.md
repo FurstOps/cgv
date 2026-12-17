@@ -33,6 +33,8 @@ Deux façons courantes :
 
 - **Reverse proxy du NAS** : un sous-domaine (par exemple `guilde.ton-domaine.com`) qui pointe vers ta box, le port 443 redirigé vers le NAS, un certificat Let's Encrypt, et une règle de reverse proxy vers `http://localhost:3080`.
 - **Cloudflare Tunnel** : aucun port à ouvrir sur la box, le tunnel publie `http://guild:3000` en HTTPS.
+- **Tailscale Funnel** (ce qui tourne sur le NAS UGREEN) : `docker-compose.nas.yml` ajoute un conteneur Tailscale nommé `guilde` qui publie l'appli en HTTPS sur `https://guilde.<ton-tailnet>.ts.net`, sans ouvrir de port sur la box. Ajoute `TS_AUTHKEY=` (clé à usage unique créée dans la console Tailscale, Settings > Keys) à la fin du `.env`, puis lance `docker compose -f docker-compose.nas.yml up -d --build`. Dans la console Tailscale, désactive ensuite l'expiration de clé de la machine `guilde`.
+  - Dans l'appli Docker d'UGOS, « Redéployer » ne reconstruit l'image que si son tag change : augmente le numéro de `image: guild-ops-guild:N` après chaque mise à jour du code.
 
 Le NAS doit aussi pouvoir sortir sur Internet : les notifications passent par les serveurs de Google, Apple et Mozilla.
 

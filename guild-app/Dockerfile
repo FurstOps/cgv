@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && mkdir /data && chown node:node /data
 COPY server ./server
 COPY public ./public
+RUN chmod -R a+rX /app
 USER node
 VOLUME /data
 EXPOSE 3000
