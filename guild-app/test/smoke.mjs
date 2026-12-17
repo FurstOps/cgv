@@ -78,12 +78,12 @@ async function run() {
   // help calls
   await mem.refused(400, 'POST', '/api/help', { level: 6 }); // the loot kind is required
   await mem.refused(400, 'POST', '/api/help', { kind: 'gold', level: 6 });
-  const { id: helpId } = await mem.ok('POST', '/api/help', { kind: 'stars', level: 6, minutes: 30, note: 'enemy 45M' });
+  const { id: helpId } = await mem.ok('POST', '/api/help', { kind: 'module', level: 6, minutes: 30, note: 'enemy 45M' });
   await mem.refused(400, 'POST', `/api/help/${helpId}/join`);
   await lead.ok('POST', `/api/help/${helpId}/join`);
   let help = await lead.ok('GET', '/api/help');
   assert.deepEqual(help.requests[0].helpers.map((h) => h.username), ['Trainer']);
-  assert.equal(help.requests[0].kind, 'stars');
+  assert.equal(help.requests[0].kind, 'module');
   await mem.ok('POST', `/api/help/${helpId}/close`);
   assert.equal((await lead.ok('GET', '/api/help')).requests.length, 0);
 
