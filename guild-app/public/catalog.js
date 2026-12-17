@@ -140,3 +140,23 @@ export const MECHA_SOULS = [
 
 export const rarityOf = (kind, name) =>
   ({ fighter: FIGHTERS, skin: SKINS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;
+
+// Gems: 6 cabins of 2 gems (2 attack, 2 defense, 2 support, 12 gems in all). One gem per effect below.
+// name is the game's name where the screenshots show it (null otherwise). seen is the value at the gem level on
+// the screenshots of 17/12/2026: attack bonuses go +330 (Lv 5), +480 (Lv 6), +690 (Lv 7); percentages equal the level.
+const gem = (cabin, name, en, fr, seen) => ({ cabin, name, effect: { en, fr }, seen });
+export const GEM_CABINS = { attack: 'red', defense: 'blue', support: 'green' };
+export const GEMS = [
+  gem('attack', 'Gemme de Canon principal', 'Main cannon attack', 'Attaque de Canon principal', 'Lv 5: +330'),
+  gem('attack', null, 'Auxiliary cannon attack', 'Attaque de Canon auxiliaire', 'Lv 7: +690'),
+  gem('attack', null, 'Missile attack', 'Attaque de Missile', 'Lv 7: +690'),
+  gem('defense', null, 'HP', 'PV', 'Lv 7: +2760'),
+  gem('defense', null, 'Damage taken from all enemies reduced', 'Dégâts infligés par tous les ennemis réduits', 'Lv 7: +7%'),
+  gem('defense', null, 'Dodge chance', "Chance d'esquiver", 'Lv 7: +7%'),
+  gem('support', 'Gemme de renforcement', 'Attack against bosses, and less damage taken from bosses',
+    "Attaque contre les Boss, et moins de dégâts subis des Boss", 'Lv 6: +480 / 6%'),
+  gem('support', 'Gemme terrestre', 'Attack against ground and water enemies, and less damage taken from them',
+    "Attaque contre les ennemis du sol et de l'eau, et moins de dégâts subis de leur part", 'Lv 7: +690 / 7%'),
+  gem('support', null, 'Attack against air enemies (players included), and less damage taken from flying units (players included)',
+    'Attaque contre les ennemis aériens (joueurs compris), et moins de dégâts subis des unités de vol (joueurs comprises)', 'Lv 6: +480 / 6%'),
+];

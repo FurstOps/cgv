@@ -1,5 +1,5 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
-import { FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
+import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
 
 const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
 
@@ -514,7 +514,7 @@ function openObjectiveSheet(o) {
 }
 
 // ---------- builds: formations + game catalog ----------
-const CATALOG_KINDS = ['fighters', 'skins', 'pilots', 'drones', 'sentinels', 'mecha', 'combos'];
+const CATALOG_KINDS = ['fighters', 'skins', 'pilots', 'drones', 'sentinels', 'mecha', 'gems', 'combos'];
 const KIND_OF = { fighters: 'fighter', skins: 'skin', pilots: 'pilot', drones: 'drone', sentinels: 'sentinel', mecha: 'mecha' };
 const CATALOG = { fighter: FIGHTERS, skin: SKINS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS };
 const rarityTag = (kind, name, label = name) => h('span', { class: `rar rar-${rarityOf(kind, name) || 'none'}` }, label);
@@ -597,6 +597,18 @@ function catalogView(members) {
   const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const fill = () => {
     const q = norm(state.catalogQuery || '');
+    if (kind === 'gems') {
+      $list.replaceChildren(h('p', { class: 'muted' }, t('gems_hint')), ...Object.entries(GEM_CABINS).map(([cabin, r]) => {
+        const group = GEMS.filter((g) => g.cabin === cabin && (!q || norm(`${g.name || ''} ${g.effect.en} ${g.effect.fr}`).includes(q)));
+        return group.length ? h('section', {},
+          h('h3', { class: `rar-head rar-${r}` }, t(`cabin_${cabin}`)),
+          h('div', { class: 'cat-grid' }, group.map((g) => h('div', { class: `cat-item rar-${r}` },
+            h('b', {}, g.name || g.effect[uiLang] || g.effect.en),
+            g.name && h('small', {}, g.effect[uiLang] || g.effect.en),
+            h('small', {}, g.seen))))) : '';
+      }));
+      return;
+    }
     if (kind === 'combos') {
       const combos = COMBOS.filter((c) => !q || norm(c.name).includes(q) || c.sentinels.some((x) => norm(x).includes(q)));
       $list.replaceChildren(
