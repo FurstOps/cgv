@@ -47,12 +47,13 @@ const XF = {
   drones: [{ name: 'Sagittaire', level: 130 }, { name: 'Fourneau', level: 129 }, { name: 'Lyre', level: 131 }], engine: ENGINE_SEED, pilot: 'Héphaïstos',
 };
 const XF_DEF = { phys_def: 2585, energy_def: 2520, phys_pen: 2810, energy_pen: 2727 };
-// Fred's formations as on his screenshots of 17/12/2026. Formation 3's mecha souls were not on them.
+// Fred's formations as on his screenshots of 17/12/2026. Formation 3 shows only its first mecha soul (a red one, Lv 11,
+// not in the catalog yet); the other two are not on the screenshots.
 const SEED_DATA = {
   xfress: {
-    1: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: '', level: 0 }],
+    1: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: 'Coccinelle', level: 35 }],
       stats: { hp: 1032672, main_atk: 277012, aux_atk: 331898, missile_atk: 323893, ...XF_DEF } },
-    2: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: '', level: 0 }],
+    2: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: 'Coccinelle', level: 35 }],
       stats: { hp: 1038400, main_atk: 278585, aux_atk: 332271, missile_atk: 322553, ...XF_DEF } },
     3: { ...XF, ultimate: 360, sentinel: { name: 'Plume Rapide', level: 96 }, mecha: [{ name: '', level: 11 }, { name: '', level: 0 }, { name: '', level: 0 }],
       stats: { hp: 1026694, main_atk: 276894, aux_atk: 330580, missile_atk: 320862, ...XF_DEF } },

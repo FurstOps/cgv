@@ -79,6 +79,9 @@ export const SENTINELS = [
 // on the screenshots of 17/12/2026; they grow with the soul's level. stats are keys of the i18n "stat_*" labels.
 const soul = (name, rarity, skill, stats, en, fr) => ({ name, rarity, skill, stats, desc: { en, fr } });
 export const MECHA_SOULS = [
+  soul('Coccinelle', 'blue', "Réparation d'Urgence", ['energy_def', 'boss_dmg', 'heal_weaken', 'hit'],
+    'The first time HP drops below 30%: restores 15% of max HP (PvP fights only).',
+    'Quand les PV tombent pour la première fois sous 30 % : restaure 15 % des PV max (uniquement en combat JcJ).'),
   soul('Esprit Corgi', 'red', 'Calcul Balistique', ['boss_dmg_taken', 'final_dmg', 'dodge', 'crit_dmg'],
     'Every 2 s, if the first hit taken is dodged: +3.6% damage against all enemies and +3.6% healing boost, stacks 3 times, until the end of the fight.',
     'Toutes les 2 s, si la première attaque reçue est esquivée : +3,6 % de dégâts contre tous les ennemis et +3,6 % de Renforcement de Soin, cumulable 3 fois, jusqu’à la fin du combat.'),
