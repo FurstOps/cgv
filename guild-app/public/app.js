@@ -1176,7 +1176,7 @@ function catalogView(members) {
           return h('div', { class: `cat-item with-pic cat-${k} rar-${r}` },
             portrait(k, x.name, r, { size: k === 'fighter' || k === 'skin' ? 'wide' : 'm' }),
             h('b', {}, x.name),
-            x.combo && h('small', {}, x.combo),
+            x.combo && h('small', {}, x.grade ? `${x.grade} · ${x.combo}` : x.combo),
             x.damage && h('small', {}, `${x.grade} · ${t(`dmg_${x.damage}`)}`),
             x.kind && h('small', {}, `${x.grade} · ${t(`skin_${x.kind}`)}`),
             x.kind && h('small', {}, x.bonus ? x.bonus[uiLang] || x.bonus.en : t('skin_bonus_unknown')),
