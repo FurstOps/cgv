@@ -82,12 +82,18 @@ async function boot() {
   try { await loadMe(); } catch { state.me = null; }
   const [tab, sub] = location.hash.slice(1).split('/');
   if (TABS.includes(tab)) state.tab = tab;
-  if (sub) state.channel = sub;
+  routeSub(tab, sub);
   render();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { location.hash = e.data.go.replace(/^\/?#?/, ''); } });
   }
+}
+// #chat/war opens a channel, #battle/planets opens the Planet War board.
+function routeSub(tab, sub) {
+  if (!sub) return;
+  if (tab === 'battle') state.battleView = sub === 'planets' ? 'planets' : 'field';
+  else state.channel = sub;
 }
 async function loadMe() {
   const d = await api('GET', '/api/me');
@@ -97,7 +103,7 @@ async function loadMe() {
 window.addEventListener('hashchange', () => {
   const [tab, sub] = location.hash.slice(1).split('/');
   if (!TABS.includes(tab)) return;
-  if (sub) state.channel = sub;
+  routeSub(tab, sub);
   if (tab !== state.tab || sub) { state.tab = tab; if (state.me?.status === 'active') renderTab(); }
 });
 
@@ -207,6 +213,12 @@ function connectEvents() {
   events.addEventListener('bf', (e) => {
     const d = JSON.parse(e.data);
     if (d.alert) toast(t('bf_alert_toast', { name: d.alert }), true);
+    refresh('battle')();
+  });
+  events.addEventListener('pw', (e) => {
+    const d = JSON.parse(e.data);
+    if (d.lost) toast(t('pw_lost_toast', { name: d.lost, level: d.level }), true);
+    if (state.tab === 'battle' && document.querySelector('dialog[open]')) return;
     refresh('battle')();
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
@@ -395,10 +407,18 @@ function nextSaturday() {
   return d.getTime();
 }
 async function viewBattle() {
+  state.battleView ||= 'field';
+  const nav = subtabs([['field', t('bf_sub_field')], ['planets', t('pw_title')]], state.battleView, (v) => {
+    state.battleView = v; history.replaceState(null, '', v === 'planets' ? '#battle/planets' : '#battle'); renderTab();
+  });
+  return state.battleView === 'planets' ? viewPlanets(nav) : viewField(nav);
+}
+async function viewField(nav) {
   const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), isOfficer() ? loadMembers() : null]);
   if (state.tab !== 'battle') return;
+  if (state.battleView !== 'field') return;
   if (!b) {
-    return show(
+    return show(nav,
       h('p', { class: 'empty' }, t('bf_none'), isOfficer() ? ' ' + t('bf_none_officer') : ''),
       isOfficer() && openBattleForm(),
     );
@@ -444,7 +464,7 @@ async function viewBattle() {
     );
   };
 
-  show(
+  show(nav,
     h('header', { class: 'war-head' },
       b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) })) : null,
       h('h1', {}, b.title)),
@@ -511,6 +531,164 @@ function openObjectiveSheet(o) {
     field(t('note'), h('input', { name: 'note', value: o.note, maxLength: 120, placeholder: t('bf_note_ph') })),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
     h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => { if (confirm(t('bf_delete_confirm', { name: o.name }))) { await api('DELETE', `/api/objectives/${o.id}`); close(); } }) }, t('delete'))));
+}
+
+// ---------- planet war ----------
+const PW_TIERS = ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'master', 'legend'];
+const pwProtected = (tier, level) => (tier === 'master' || tier === 'legend' ? level <= 1 : level <= 3);
+const levelChips = (selected) => chips('level', [1, 2, 3, 4, 5].map((n) => [n, t('pw_lvl', { n })]), selected);
+const enemyLabel = (o) => [o.enemy_name, o.enemy_guild && `[${o.enemy_guild}]`].filter(Boolean).join(' ') || t('pw_unknown_enemy');
+
+async function viewPlanets(nav) {
+  const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), isOfficer() ? loadMembers() : null]);
+  if (state.tab !== 'battle' || state.battleView !== 'planets') return;
+  const officer = isOfficer();
+  if (!e) {
+    return show(nav,
+      h('p', { class: 'empty' }, t('pw_none'), officer ? ' ' + t('pw_none_officer') : ''),
+      officer && planetEventForm(),
+      pwRules());
+  }
+  const me = state.me.id;
+  const mine = e.mine;
+  const retake = (o, uid) => act(() => api('POST', `/api/pw/occupations/${o.id}/retake`, uid ? { user_id: Number(uid) } : {}));
+  const clear = (o) => act(() => api('POST', `/api/pw/occupations/${o.id}/clear`));
+
+  // Ranking: our place and the gap to the guild just above.
+  const ours = e.scores.findIndex((s) => s.ours);
+  const above = ours > 0 ? e.scores[ours - 1] : null;
+  const gap = above ? above.score - e.scores[ours].score + 1 : 0;
+
+  const lossItem = (o) => h('div', { class: 'pw-loss' },
+    h('p', {}, o.user_id === me ? t('pw_loss_line_me', { level: o.level, enemy: enemyLabel(o) }) : t('pw_loss_line', { name: o.username, level: o.level, enemy: enemyLabel(o) }),
+      h('small', {}, ' · ', fmtTime(o.lost_at))),
+    o.retake_name ? h('p', { class: 'pw-retaker' }, t('pw_retake_by', { name: o.retake_by === me ? t('you') : o.retake_name })) : null,
+    h('div', { class: 'row wrap' },
+      o.retake_by !== me && o.user_id !== me && h('button', { class: 'btn primary', onclick: retake(o) }, t('pw_i_go')),
+      officer && h('select', { 'aria-label': t('pw_send'), onchange: (ev) => { if (ev.target.value) retake(o, ev.target.value)(); } },
+        h('option', { value: '' }, t('pw_send')),
+        state.members.filter((m) => m.status === 'active' && m.id !== o.user_id).map((m) => h('option', { value: String(m.id) }, m.username))),
+      (officer || o.user_id === me || o.retake_by === me) && h('button', { class: 'btn quiet', onclick: clear(o) }, t('pw_retaken'))));
+
+  const myBlock = mine
+    ? h('div', {},
+      h('div', { class: 'todo-item' },
+        h('span', { class: 'grow' },
+          h('strong', {}, t('pw_my_planet', { level: mine.level })),
+          h('small', {}, ' · ', t('pw_ends', { time: fmtTime(mine.ends_at), left: fmtLeft(mine.ends_at) }))),
+      ),
+      h('p', { class: 'muted' }, mine.protect_until && mine.protect_until > Date.now()
+        ? t('pw_protected_until', { time: fmtTime(mine.protect_until) })
+        : t(mine.protect_until ? 'pw_protection_over' : 'pw_no_protection')),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn danger', onclick: () => openLostSheet(e) }, t('pw_beaten')),
+        h('button', { class: 'btn quiet', onclick: act(() => api('POST', `/api/pw/occupations/${mine.id}/done`)) }, t('pw_done')),
+        h('button', { class: 'btn quiet', onclick: () => openOccupySheet(e) }, t('pw_new_planet'))))
+    : h('div', {},
+      h('p', { class: 'muted' }, t('pw_no_planet')),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn primary', onclick: () => openOccupySheet(e) }, t('pw_occupy')),
+        h('button', { class: 'btn quiet', onclick: () => openLostSheet(e) }, t('pw_beaten'))));
+
+  show(nav,
+    h('header', { class: 'war-head' },
+      h('p', { class: 'muted' }, [t(`pw_tier_${e.tier}`), e.ends_at ? t('pw_event_ends', { when: fmtDate(e.ends_at), left: fmtLeft(e.ends_at) }) : null].filter(Boolean).join(' · ')),
+      h('h1', {}, t('pw_title'))),
+    e.losses.length ? h('section', { class: 'todo alarm' }, h('h2', {}, t('pw_losses')), e.losses.map(lossItem)) : null,
+    h('section', { class: 'todo' }, h('h2', {}, t('pw_mine')), myBlock,
+      e.stats?.n ? h('p', { class: 'muted' }, t('pw_my_stats', { n: e.stats.n, lost: e.stats.lost || 0 })) : null),
+
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('pw_ranking')),
+      officer && h('button', { class: 'link', onclick: () => openScoresSheet(e) }, t('pw_update_ranking'))),
+    e.scores.length
+      ? h('div', { class: 'card list' },
+        above ? h('p', { class: 'pw-gap' }, t('pw_gap', { n: gap.toLocaleString(uiLang), guild: above.guild })) : ours === 0 ? h('p', { class: 'pw-gap' }, t('pw_first')) : null,
+        e.scores.map((s, i) => h('div', { class: `row pw-score${s.ours ? ' ours' : ''}` },
+          h('span', { class: 'pw-rank' }, String(i + 1)), h('span', { class: 'grow' }, s.guild), h('strong', {}, s.score.toLocaleString(uiLang)))))
+      : h('p', { class: 'muted' }, t('pw_no_ranking')),
+
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('pw_holding')), h('span', { class: 'muted' }, String(e.holding.length))),
+    e.holding.length
+      ? h('div', { class: 'card list' }, e.holding.map((o) => h('div', { class: `row${o.user_id === me ? ' me' : ''}` },
+        h('span', { class: 'grow' }, o.username),
+        h('span', { class: 'tag' }, t('pw_lvl', { n: o.level })),
+        o.protect_until && o.protect_until > Date.now() ? h('span', { class: 'tag muted' }, t('pw_shield')) : null,
+        h('span', { class: 'muted' }, fmtLeft(o.ends_at)),
+        officer && o.user_id !== me && h('button', { class: 'x', title: t('pw_done'), 'aria-label': t('pw_done'), onclick: act(() => api('POST', `/api/pw/occupations/${o.id}/done`)) }, '×'))))
+      : h('p', { class: 'muted' }, t('pw_nobody_holding')),
+    e.idle.length ? h('p', { class: 'muted' }, t('pw_idle', { n: e.idle.length, names: e.idle.map((u) => u.username).join(', ') })) : null,
+
+    e.rivals.length ? [
+      h('h2', {}, t('pw_rivals')),
+      h('div', { class: 'card list' }, e.rivals.map((r) => h('div', { class: 'row' },
+        h('span', { class: 'grow' }, h('strong', {}, r.guild), r.players.length ? h('small', { class: 'muted' }, ' · ' + r.players.join(', ')) : null),
+        h('span', { class: 'tag alert' }, t('pw_wins', { n: r.wins }))))),
+    ] : null,
+
+    pwRules(e.tier),
+    officer && h('div', { class: 'officer-tools' },
+      h('button', { class: 'btn wide', onclick: () => sheet(t('pw_settings'), (close) => planetEventForm(close, e)) }, t('pw_settings')),
+      h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('pw_end_confirm'))) await api('POST', `/api/pw/${e.id}/end`); }) }, t('pw_end'))),
+  );
+}
+
+function pwRules(tier = 'diamond') {
+  const high = tier === 'master' || tier === 'legend';
+  return h('details', { class: 'card pw-rules' }, h('summary', {}, t('pw_rules')),
+    h('ul', {}, ['pw_r_score', 'pw_r_occupy', 'pw_r_one', high ? 'pw_r_protect_high' : 'pw_r_protect', 'pw_r_leave', 'pw_r_fight', 'pw_r_40s', 'pw_r_skills', 'pw_r_counters', 'pw_r_quit']
+      .map((k) => h('li', {}, t(k)))));
+}
+
+function planetEventForm(close, e) {
+  const def = e?.ends_at || Date.now() + 72 * 3600e3;
+  return h('form', { class: close ? '' : 'card', onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    const body = { tier: f.get('tier'), ends_at: f.get('ends_at') ? new Date(f.get('ends_at')).getTime() : null };
+    if (e) await api('PATCH', `/api/pw/${e.id}`, body); else await api('POST', '/api/pw', body);
+    close?.();
+  }) },
+    field(t('pw_tier'), h('select', { name: 'tier' }, PW_TIERS.map((k) => h('option', { value: k, selected: k === (e?.tier || 'diamond') }, t(`pw_tier_${k}`))))),
+    field(t('pw_ends_at'), h('input', { name: 'ends_at', type: 'datetime-local', value: toLocalInput(def) }), t('pw_ends_hint')),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t(e ? 'save' : 'pw_open')));
+}
+
+function openOccupySheet(e) {
+  sheet(t('pw_occupy'), (close) => h('form', { onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    await api('POST', `/api/pw/${e.id}/occupy`, { level: Number(f.get('level')), started_min_ago: Number(f.get('ago')) || 0 });
+    close();
+  }) },
+    h('div', { class: 'field' }, h('span', {}, t('pw_level')), levelChips(3)),
+    field(t('pw_started_ago'), h('input', { name: 'ago', type: 'number', min: 0, max: 479, inputMode: 'numeric', placeholder: '0' }), t('pw_started_hint')),
+    h('p', { class: 'muted' }, t(pwProtected(e.tier, 1) && !pwProtected(e.tier, 2) ? 'pw_protect_note_high' : 'pw_protect_note')),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('pw_occupy_go'))));
+}
+
+function openLostSheet(e) {
+  const guilds = [...new Set([...e.rivals.map((r) => r.guild), ...e.scores.filter((s) => !s.ours).map((s) => s.guild)])];
+  sheet(t('pw_beaten'), (close) => h('form', { onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    await api('POST', `/api/pw/${e.id}/lost`, { name: f.get('name'), guild: f.get('guild'), level: Number(f.get('level')) || undefined });
+    toast(t('pw_lost_sent'));
+    close();
+  }) },
+    h('p', { class: 'muted' }, t('pw_lost_hint')),
+    !e.mine && h('div', { class: 'field' }, h('span', {}, t('pw_level')), levelChips(3)),
+    field(t('pw_enemy_name'), h('input', { name: 'name', maxLength: 40, placeholder: 'Kibaghami' })),
+    field(t('pw_enemy_guild'), h('input', { name: 'guild', maxLength: 40, list: 'pw-guilds', placeholder: 'Any one can join' })),
+    h('datalist', { id: 'pw-guilds' }, guilds.map((g) => h('option', { value: g }))),
+    h('button', { class: 'btn danger wide', type: 'submit' }, t('pw_lost_go'))));
+}
+
+function openScoresSheet(e) {
+  const text = e.scores.map((s) => `${s.guild} ${s.score}`).join('\n');
+  sheet(t('pw_update_ranking'), (close) => h('form', { onsubmit: act(async (ev) => {
+    await api('PUT', `/api/pw/${e.id}/scores`, { text: new FormData(ev.target).get('text') });
+    close();
+  }) },
+    h('p', { class: 'muted' }, t('pw_ranking_hint', { guild: state.config.guildName })),
+    h('textarea', { name: 'text', rows: 8, required: true, value: text, placeholder: `17칼퇴비행단 8,95K\nNightWalker 7,35K\n…\n${state.config.guildName} 2,35K` }),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))));
 }
 
 // ---------- builds: formations + game catalog ----------

@@ -184,6 +184,43 @@ async function run() {
   assert.equal(battle.objectives.length, 3);
   assert.equal(battle.free.length, 2); // posts start empty each week
 
+  // planet war: occupations with an 8 h timer, losses and retakes, the guild ranking
+  assert.equal((await mem.ok('GET', '/api/pw')).event, null);
+  await mem.refused(403, 'POST', '/api/pw', { tier: 'diamond' });
+  await lead.ok('POST', '/api/pw', { tier: 'diamond', ends_at: Date.now() + 54 * 3600e3 });
+  let { event: pw } = await mem.ok('GET', '/api/pw');
+  await mem.refused(400, 'POST', `/api/pw/${pw.id}/occupy`, { level: 7 });
+  await mem.ok('POST', `/api/pw/${pw.id}/occupy`, { level: 3, started_min_ago: 60 });
+  ({ event: pw } = await mem.ok('GET', '/api/pw'));
+  assert.equal(pw.mine.level, 3);
+  assert.ok(Math.abs(pw.mine.ends_at - (Date.now() + 7 * 3600e3)) < 60e3); // 8 h from the real start
+  assert.ok(pw.mine.protect_until <= Date.now() + 1000); // 1 h of protection, already over
+  await lead.ok('POST', `/api/pw/${pw.id}/occupy`, { level: 5 });
+  ({ event: pw } = await lead.ok('GET', '/api/pw'));
+  assert.equal(pw.mine.protect_until, null); // no protection on level 4-5
+  assert.equal(pw.holding.length, 2);
+  await mem.refused(403, 'POST', `/api/pw/occupations/${pw.mine.id}/done`);
+  await mem.ok('POST', `/api/pw/${pw.id}/lost`, { name: 'Kibaghami', guild: 'Any one can join' });
+  ({ event: pw } = await mem.ok('GET', '/api/pw'));
+  assert.equal(pw.mine, null);
+  assert.equal(pw.losses.length, 1);
+  assert.deepEqual(pw.rivals, [{ guild: 'Any one can join', wins: 1, players: ['Kibaghami'] }]);
+  await mem.ok('POST', `/api/pw/${pw.id}/lost`, { level: 2, name: 'sudoku', guild: 'РусскийZ' }); // undeclared planet
+  const loss = (await mem.ok('GET', '/api/pw')).event.losses.find((o) => o.enemy_name === 'Kibaghami');
+  await lead.ok('POST', `/api/pw/occupations/${loss.id}/retake`);
+  ({ event: pw } = await mem.ok('GET', '/api/pw'));
+  assert.equal(pw.losses.find((o) => o.id === loss.id).retake_name, 'Trainer');
+  await lead.ok('POST', `/api/pw/${pw.id}/occupy`, { level: 3 }); // the retaker lands: the loss leaves the board
+  ({ event: pw } = await mem.ok('GET', '/api/pw'));
+  assert.equal(pw.losses.length, 1);
+  assert.equal(pw.holding.length, 1); // one planet at a time
+  await mem.refused(403, 'PUT', `/api/pw/${pw.id}/scores`, { text: 'X 1' });
+  await lead.ok('PUT', `/api/pw/${pw.id}/scores`, { text: '17칼퇴비행단 8,95K\nfanRose 2,74K\nMors Principium Est 2,35K\nNightWalker 7350' });
+  ({ event: pw } = await mem.ok('GET', '/api/pw'));
+  assert.deepEqual(pw.scores.map((x) => [x.guild, x.score, x.ours]), [['17칼퇴비행단', 8950, 0], ['NightWalker', 7350, 0], ['fanRose', 2740, 0], ['Mors Principium Est', 2350, 1]]);
+  await lead.ok('POST', `/api/pw/${pw.id}/end`);
+  assert.equal((await mem.ok('GET', '/api/pw')).event, null);
+
   // chat, translation, screenshots
   const ch = (await mem.ok('GET', '/api/me')).channels;
   assert.deepEqual(ch.map((x) => x.slug), ['general', 'war', 'builds']);

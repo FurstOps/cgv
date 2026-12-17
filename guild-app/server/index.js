@@ -8,6 +8,7 @@ import { notify, vapidPublicKey, activeUserIds, officerIds } from './push.js';
 import { translate, translateEnabled } from './translate.js';
 import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
+import { mountPlanets } from './planets.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
@@ -681,6 +682,7 @@ app.post('/api/war/:id/end', officer, (req, res) => {
 // ---------- hyper battlefield ----------
 mountBattlefield(app, { active, officer, isOfficer, broadcast, str, fail });
 mountSetups(app, { active, broadcast, str, fail, nameKey, parsePower });
+mountPlanets(app, { active, officer, isOfficer, broadcast, str, fail, guildName: GUILD_NAME, nameKey });
 
 // ---------- reminders ----------
 app.get('/api/reminders', active, (req, res) => {
