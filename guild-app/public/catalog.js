@@ -62,8 +62,8 @@ export const COMBOS = [
   { name: "Ouverture d'Oméga", stat: 'pvp_dmg', value: '+3%', sentinels: ['Griffes Fendes', 'Raid', 'Armure Lourde', 'Plume Rapide'] },
 ];
 
-// Sentinel grades by frame colour (Fred, 17/12/2026). Green has no grade given yet.
-const SENTINEL_GRADES = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N' };
+// Sentinel grades by frame colour (Fred, 17/12/2026).
+const SENTINEL_GRADES = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N', green: 'G' };
 
 // Sentinels: every one that appears in a combination.
 export const SENTINELS = [
