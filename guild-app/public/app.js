@@ -1,4 +1,5 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
+import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon } from './visuals.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
 
 const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
@@ -58,6 +59,8 @@ const fmtPower = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n /
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(uiLang, { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ms) => new Date(ms).toLocaleString(uiLang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtLeft = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+// Time left in a ring: "45m", "2h", "3h12".
+const fmtShort = (ms) => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}` : `${m}m`; };
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
 function sheet(title, build) {
@@ -236,7 +239,7 @@ async function viewHelp() {
   const { requests, max } = await api('GET', '/api/help');
   if (state.tab !== 'help') return;
   const callBtn = h('button', { class: 'call', onclick: openCallSheet },
-    h('strong', {}, t('call_help')), h('span', {}, t('call_help_sub')));
+    glyph('alarm', 'call-ico'), h('strong', {}, t('call_help')), h('span', {}, t('call_help_sub')));
   const list = requests.length
     ? requests.map((r) => {
       const mine = r.user_id === state.me.id;
@@ -245,13 +248,14 @@ async function viewHelp() {
       return h('article', { class: `card request${mine ? ' mine' : ''}` },
         h('div', { class: 'request-head' },
           lootIcon(r.kind, r.level),
-          h('div', {},
+          h('div', { class: 'grow' },
             h('h3', {}, mine ? t('your_call') : r.username),
             h('p', { class: 'loot-line' }, `${t(`loot_${r.kind}`)} · ${t('level_n', { n: r.level })}`),
             h('p', { class: 'muted' }, [r.note, t('expires_in', { t: fmtLeft(r.expires_at) })].filter(Boolean).join(', '))),
+          ring(r.created_at, r.expires_at, fmtShort(r.expires_at), { size: 52 }),
         ),
         h('div', { class: 'slots' }, Array.from({ length: max }, (_, i) =>
-          h('span', { class: r.helpers[i] ? 'slot filled' : 'slot' }, r.helpers[i]?.username || ''))),
+          h('span', { class: r.helpers[i] ? 'slot filled' : 'slot' }, r.helpers[i] ? [avatar(r.helpers[i].username, { size: 's' }), r.helpers[i].username] : glyph('users')))),
         h('div', { class: 'row' },
           h('span', { class: 'muted grow' }, t('helpers', { n: r.helpers.length, max })),
           mine || isOfficer() ? h('button', { class: 'btn quiet', onclick: act(() => api('POST', `/api/help/${r.id}/close`)) }, t('close_call')) : null,
@@ -261,7 +265,12 @@ async function viewHelp() {
         ));
     })
     : h('p', { class: 'empty' }, t('no_calls'));
-  show(callBtn, h('h2', {}, t('open_calls')), list);
+  const helping = requests.reduce((n, r) => n + r.helpers.length, 0);
+  const summary = requests.length ? h('div', { class: 'stats' },
+    stat(requests.length, t('vs_open_calls'), 'alarm', 'gold'),
+    stat(helping, t('vs_helpers_on_way'), 'users', 'ok'),
+    stat(requests.length * max - helping, t('vs_free_slots'), 'target', 'cyan')) : null;
+  show(callBtn, summary, h('h2', {}, titled('flag', t('open_calls'))), list);
 }
 // What a loot container can hold in the pillage screen. Keep in sync with LOOT_KINDS in server/index.js.
 const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'diamond', 'other'];
@@ -323,16 +332,20 @@ async function viewWar() {
     const name = e[key];
     const done = key === 'breaker' ? e.item === 'down' || e.item === 'none' : e.state === 'defeated';
     return h('div', { class: `slot-box${done ? ' done' : ''}${uid === me ? ' me' : ''}` },
-      h('span', { class: 'slot-label' }, label, key === 'breaker' ? h('em', {}, ' ' + t(`item_${e.item}`)) : null),
-      h('span', { class: uid ? 'slot-name' : 'slot-name free' }, name || t('free')),
+      h('span', { class: 'slot-label' }, glyph(done ? 'check' : key === 'breaker' ? 'target' : 'skull'), label, key === 'breaker' ? h('em', {}, ' ' + t(`item_${e.item}`)) : null),
+      h('span', { class: uid ? 'slot-name' : 'slot-name free' }, uid ? avatar(name, { size: 's' }) : null, name || t('free')),
       e.state === 'alive' && !uid && h('button', { class: 'link', onclick: patch(e.id, { [`${key}_id`]: me }) }, t('take')),
       e.state === 'alive' && uid === me && h('button', { class: 'link', onclick: patch(e.id, { [`${key}_id`]: null }) }, t('give_back')),
     );
   };
+  const maxPower = Math.max(1, ...war.enemies.map((e) => e.power || 0));
   const row = (e) => h('article', { class: `card enemy ${e.state}` },
     h('div', { class: 'enemy-head' },
-      h('h3', {}, e.name),
-      e.state === 'defeated' && h('span', { class: 'tag' }, t('defeated')),
+      avatar(e.name, { tone: e.state === 'defeated' ? 'dead' : 'enemy' }),
+      h('div', { class: 'grow' },
+        h('h3', {}, e.name),
+        meter(e.power || 0, maxPower, { tone: e.state === 'defeated' ? 'muted' : 'bad', label: t('power') })),
+      e.state === 'defeated' && h('span', { class: 'tag' }, glyph('skull'), t('defeated')),
       h('span', { class: 'power' }, fmtPower(e.power))),
     e.note && h('p', { class: 'muted' }, e.note),
     h('div', { class: 'track' }, slot(e, 'breaker', t('item')), slot(e, 'finisher', t('kill'))),
@@ -347,16 +360,24 @@ async function viewWar() {
   show(
     h('header', { class: 'war-head' },
       h('p', { class: 'muted' }, t('round_n', { n: war.round })),
-      h('h1', {}, t('versus', { name: war.opponent }))),
+      h('h1', {}, t('versus', { name: war.opponent })),
+      war.enemies.length ? h('div', { class: 'war-progress' },
+        h('div', { class: 'row' }, h('span', { class: 'grow' }, t('vs_war_progress', { n: war.enemies.length - up.length, total: war.enemies.length })),
+          h('b', {}, `${Math.round(((war.enemies.length - up.length) / war.enemies.length) * 100)}%`)),
+        pips(war.enemies.length - up.length, war.enemies.length, 'ok'),
+        h('div', { class: 'stats' },
+          stat(up.length, t('vs_still_up'), 'target', 'bad'),
+          stat(up.filter((e) => e.item === 'down' || e.item === 'none').length, t('vs_items_down'), 'bolt', 'gold'),
+          stat(up.filter((e) => !e.breaker_id || !e.finisher_id).length, t('vs_need_players'), 'users', 'cyan'))) : null),
     h('section', { class: 'brief' },
-      h('h2', {}, t('brief')),
+      h('h2', {}, titled('flag', t('brief'))),
       h('p', { class: war.brief ? 'brief-text' : 'muted' }, war.brief || t('brief_empty')),
       isOfficer() && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
-    todo.length ? h('section', { class: 'todo' }, h('h2', {}, t('my_targets')), todo.map(([e, text, label, body, ready]) =>
+    todo.length ? h('section', { class: 'todo' }, h('h2', {}, titled('target', t('my_targets'))), todo.map(([e, text, label, body, ready]) =>
       h('div', { class: `todo-item${ready ? ' ready' : ''}` }, h('span', { class: 'grow' }, text, h('small', {}, ' ' + fmtPower(e.power))),
         h('button', { class: 'btn', onclick: patch(e.id, body) }, t(label))))) : null,
     h('div', { class: 'row section-head' },
-      h('h2', { class: 'grow' }, t('enemies')),
+      h('h2', { class: 'grow' }, titled('sword', t('enemies'))),
       war.enemies.length ? h('span', { class: 'muted' }, t('enemies_left', { n: up.length, total: war.enemies.length })) : null),
     ...war.enemies.map(row),
     isOfficer() && h('div', { class: 'officer-tools' },
@@ -441,14 +462,15 @@ async function viewField(nav) {
     const here = o.id === b.my_post;
     return h('article', { class: `card objective ${o.side}${o.focus ? ' focus' : ''}${o.alert_live ? ' alert' : ''}${here ? ' mine' : ''}` },
       h('div', { class: 'enemy-head' },
-        h('h3', {}, o.name),
+        h('span', { class: `obj-ico ${o.side}` }, glyph(o.side === 'attack' ? 'sword' : 'shield')),
+        h('h3', { class: 'grow' }, o.name),
         o.focus ? h('span', { class: 'tag focus' }, t('bf_focus_tag')) : null,
         o.alert_live ? h('span', { class: 'tag alert' }, t('bf_under_attack')) : null,
         h('span', { class: 'muted' }, t(o.side === 'attack' ? 'bf_n_attackers' : 'bf_n_defenders', { n: o.members.length }))),
       o.note && h('p', { class: 'muted' }, o.note),
       o.alert_live && o.alert_by_name ? h('p', { class: 'muted' }, t('bf_alert_by', { name: o.alert_by_name, time: fmtTime(o.alert_at) })) : null,
       h('div', { class: 'post-list' }, o.members.length
-        ? o.members.map((m) => h('span', { class: `who${m.id === me ? ' me' : ''}` }, m.username,
+        ? o.members.map((m) => h('span', { class: `who${m.id === me ? ' me' : ''}` }, avatar(m.username, { size: 's' }), m.username,
           officer && m.id !== me ? h('button', { class: 'x', title: t('bf_unpost'), 'aria-label': t('bf_unpost'), onclick: unpost(m.id) }, '×') : null))
         : h('span', { class: 'muted' }, t('bf_nobody'))),
       h('div', { class: 'row wrap' },
@@ -465,29 +487,33 @@ async function viewField(nav) {
   };
 
   show(nav,
-    h('header', { class: 'war-head' },
-      b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) }), b.remind_min ? ' · ' + t('bf_remind_info', { n: b.remind_min }) : '') : null,
-      h('h1', {}, b.title)),
+    h('header', { class: 'war-head bf-head' },
+      h('div', { class: 'grow' },
+        b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) }), b.remind_min ? ' · ' + t('bf_remind_info', { n: b.remind_min }) : '') : null,
+        h('h1', {}, b.title)),
+      b.starts_at && b.starts_at > Date.now()
+        ? ring(b.starts_at - 864e5, b.starts_at, fmtShort(b.starts_at), { size: 74, tone: b.starts_at - Date.now() < 3600e3 ? 'warn' : 'cyan' })
+        : b.starts_at ? h('span', { class: 'live-badge' }, glyph('bolt'), t('vs_live')) : null),
     alerts.length ? h('section', { class: 'todo alarm' }, alerts.map((o) =>
       h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t('bf_alert_banner', { name: o.name, n: o.members.length })),
         o.id !== b.my_post && h('button', { class: 'btn primary', onclick: post(o) }, t('bf_go_defend'))))) : null,
     rsvpSection(b, officer),
-    h('section', { class: 'todo' }, h('h2', {}, t('bf_my_post')),
+    h('section', { class: 'todo' }, h('h2', {}, titled('target', t('bf_my_post'))),
       mine
         ? h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t(mine.side === 'attack' ? 'bf_you_attack' : 'bf_you_defend', { name: mine.name })),
           mine.side === 'defend' && h('button', { class: 'btn danger', onclick: alarm(mine) }, t('bf_sound_alarm')))
         : h('p', { class: 'muted' }, t('bf_no_post'))),
     h('section', { class: 'brief' },
-      h('h2', {}, t('bf_plan')),
+      h('h2', {}, titled('flag', t('bf_plan'))),
       h('p', { class: b.brief ? 'brief-text' : 'muted' }, b.brief || t('brief_empty')),
       officer && h('button', { class: 'link', onclick: () => openBattleBrief(b) }, t('edit_brief'))),
-    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('bf_targets')), h('span', { class: 'muted' }, String(attack.length))),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, titled('sword', t('bf_targets'))), h('span', { class: 'muted' }, String(attack.length))),
     attack.length ? attack.map(card) : h('p', { class: 'muted' }, t('bf_no_targets')),
-    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('bf_hold')), h('span', { class: 'muted' }, String(defend.length))),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, titled('shield', t('bf_hold'))), h('span', { class: 'muted' }, String(defend.length))),
     defend.length ? defend.map(card) : h('p', { class: 'muted' }, t('bf_no_hold')),
     officer && b.free.length ? h('section', {}, h('h2', {}, t('bf_free', { n: b.free.length })),
       h('div', { class: 'card list' }, b.free.map((m) => h('div', { class: 'row' },
-        h('span', { class: 'grow' }, m.username),
+        avatar(m.username, { size: 's' }), h('span', { class: 'grow' }, m.username),
         b.objectives.length ? h('select', { 'aria-label': t('bf_place', { name: m.username }), onchange: (e) => { if (e.target.value) post({ id: e.target.value }, m.id)(); } },
           h('option', { value: '' }, t('bf_place_ph')),
           b.objectives.map((o) => h('option', { value: String(o.id) }, `${o.side === 'attack' ? '⚔' : '🛡'} ${o.name}`))) : null)))) : null,
@@ -523,7 +549,12 @@ function rsvpSection(b, officer) {
     h('div', { class: 'row' },
       h('button', { class: `btn grow${r.mine === 'yes' ? ' primary' : ''}`, 'aria-pressed': r.mine === 'yes', onclick: answer('yes') }, t('bf_yes')),
       h('button', { class: `btn grow${r.mine === 'no' ? ' primary' : ''}`, 'aria-pressed': r.mine === 'no', onclick: answer('no') }, t('bf_no'))),
-    h('p', { class: 'rsvp-count' }, t('bf_rsvp_count', { yes: r.yes.length, no: r.no.length, none: r.none.length })),
+    donut([
+      { n: r.yes.length, tone: 'ok', label: t('vs_rsvp_in') },
+      { n: r.no.length, tone: 'bad', label: t('vs_rsvp_out') },
+      { n: r.none.length, tone: 'muted', label: t('vs_rsvp_none') },
+    ], r.yes.length, t('vs_rsvp_in')),
+    r.yes.length ? h('div', { class: 'avatar-row' }, r.yes.map((m) => avatar(m.username, { size: 's' }))) : null,
     h('details', {}, h('summary', {}, t('bf_rsvp_who')),
       h('p', {}, h('b', {}, t('bf_yes_list') + ' '), names(r.yes)),
       h('p', {}, h('b', {}, t('bf_no_list') + ' '), names(r.no)),
@@ -596,10 +627,12 @@ async function viewPlanets(nav) {
 
   const myBlock = mine
     ? h('div', {},
-      h('div', { class: 'todo-item' },
+      h('div', { class: 'todo-item pw-mine' },
+        planetIcon(mine.level, 46),
         h('span', { class: 'grow' },
           h('strong', {}, t('pw_my_planet', { level: mine.level })),
           h('small', {}, ' · ', t('pw_ends', { time: fmtTime(mine.ends_at), left: fmtLeft(mine.ends_at) }))),
+        ring(mine.started_at, mine.ends_at, fmtShort(mine.ends_at), { size: 64 }),
       ),
       h('p', { class: 'muted' }, mine.protect_until && mine.protect_until > Date.now()
         ? t('pw_protected_until', { time: fmtTime(mine.protect_until) })
@@ -615,38 +648,40 @@ async function viewPlanets(nav) {
         h('button', { class: 'btn quiet', onclick: () => openLostSheet(e) }, t('pw_beaten'))));
 
   show(nav,
-    h('header', { class: 'war-head' },
-      h('p', { class: 'muted' }, [t(`pw_tier_${e.tier}`), e.ends_at ? t('pw_event_ends', { when: fmtDate(e.ends_at), left: fmtLeft(e.ends_at) }) : null].filter(Boolean).join(' · ')),
+    h('header', { class: 'war-head pw-head' },
+      h('span', { class: `tier-badge tier-${e.tier}` }, glyph('trophy'), t(`pw_tier_${e.tier}`)),
+      e.ends_at ? h('p', { class: 'muted' }, t('pw_event_ends', { when: fmtDate(e.ends_at), left: fmtLeft(e.ends_at) })) : null,
       h('h1', {}, t('pw_title'))),
-    e.losses.length ? h('section', { class: 'todo alarm' }, h('h2', {}, t('pw_losses')), e.losses.map(lossItem)) : null,
-    h('section', { class: 'todo' }, h('h2', {}, t('pw_mine')), myBlock,
+    e.losses.length ? h('section', { class: 'todo alarm' }, h('h2', {}, titled('alarm', t('pw_losses'))), e.losses.map(lossItem)) : null,
+    h('section', { class: 'todo' }, h('h2', {}, titled('planet', t('pw_mine'))), myBlock,
       e.stats?.n ? h('p', { class: 'muted' }, t('pw_my_stats', { n: e.stats.n, lost: e.stats.lost || 0 })) : null),
 
-    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('pw_ranking')),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, titled('trophy', t('pw_ranking'))),
       officer && h('button', { class: 'link', onclick: () => openScoresSheet(e) }, t('pw_update_ranking'))),
     e.scores.length
       ? h('div', { class: 'card list' },
         above ? h('p', { class: 'pw-gap' }, t('pw_gap', { n: gap.toLocaleString(uiLang), guild: above.guild })) : ours === 0 ? h('p', { class: 'pw-gap' }, t('pw_first')) : null,
-        e.scores.map((s, i) => h('div', { class: `row pw-score${s.ours ? ' ours' : ''}` },
-          h('span', { class: 'pw-rank' }, String(i + 1)), h('span', { class: 'grow' }, s.guild), h('strong', {}, s.score.toLocaleString(uiLang)))))
+        bars(e.scores.map((s) => ({ label: s.guild, value: s.score, text: s.score.toLocaleString(uiLang), highlight: s.ours })), { medals: true }))
       : h('p', { class: 'muted' }, t('pw_no_ranking')),
 
-    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, t('pw_holding')), h('span', { class: 'muted' }, String(e.holding.length))),
+    h('div', { class: 'row section-head' }, h('h2', { class: 'grow' }, titled('planet', t('pw_holding'))), h('span', { class: 'muted' }, String(e.holding.length))),
     e.holding.length
-      ? h('div', { class: 'card list' }, e.holding.map((o) => h('div', { class: `row${o.user_id === me ? ' me' : ''}` },
-        h('span', { class: 'grow' }, o.username),
-        h('span', { class: 'tag' }, t('pw_lvl', { n: o.level })),
+      ? h('div', { class: 'card list' }, e.holding.map((o) => h('div', { class: `row pw-hold${o.user_id === me ? ' me' : ''}` },
+        planetIcon(o.level, 34),
+        avatar(o.username, { size: 's' }),
+        h('span', { class: 'grow' }, o.username, h('small', { class: 'muted' }, t('pw_lvl', { n: o.level }))),
         o.protect_until && o.protect_until > Date.now() ? h('span', { class: 'tag muted' }, t('pw_shield')) : null,
-        h('span', { class: 'muted' }, fmtLeft(o.ends_at)),
+        ring(o.started_at, o.ends_at, fmtShort(o.ends_at), { size: 40 }),
         officer && o.user_id !== me && h('button', { class: 'x', title: t('pw_done'), 'aria-label': t('pw_done'), onclick: act(() => api('POST', `/api/pw/occupations/${o.id}/done`)) }, '×'))))
       : h('p', { class: 'muted' }, t('pw_nobody_holding')),
-    e.idle.length ? h('p', { class: 'muted' }, t('pw_idle', { n: e.idle.length, names: e.idle.map((u) => u.username).join(', ') })) : null,
+    e.idle.length ? h('div', { class: 'idle' }, h('p', { class: 'muted' }, t('pw_idle', { n: e.idle.length, names: e.idle.map((u) => u.username).join(', ') })),
+      h('div', { class: 'avatar-row' }, e.idle.map((u) => avatar(u.username, { size: 's', tone: 'idle' })))) : null,
 
     e.rivals.length ? [
-      h('h2', {}, t('pw_rivals')),
-      h('div', { class: 'card list' }, e.rivals.map((r) => h('div', { class: 'row' },
-        h('span', { class: 'grow' }, h('strong', {}, r.guild), r.players.length ? h('small', { class: 'muted' }, ' · ' + r.players.join(', ')) : null),
-        h('span', { class: 'tag alert' }, t('pw_wins', { n: r.wins }))))),
+      h('h2', {}, titled('skull', t('pw_rivals'))),
+      h('div', { class: 'card list rivals' }, bars(e.rivals.map((r) => ({
+        label: [r.guild, r.players.length ? ` · ${r.players.join(', ')}` : ''].join(''), value: r.wins, text: t('pw_wins', { n: r.wins }),
+        lead: avatar(r.guild, { tone: 'enemy', size: 's' }) })))),
     ] : null,
 
     pwRules(e.tier),
@@ -719,7 +754,6 @@ function openScoresSheet(e) {
 const CATALOG_KINDS = ['fighters', 'skins', 'pilots', 'drones', 'sentinels', 'mecha', 'gems', 'combos'];
 const KIND_OF = { fighters: 'fighter', skins: 'skin', pilots: 'pilot', drones: 'drone', sentinels: 'sentinel', mecha: 'mecha' };
 const CATALOG = { fighter: FIGHTERS, skin: SKINS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS };
-const rarityTag = (kind, name, label = name) => h('span', { class: `rar rar-${rarityOf(kind, name) || 'none'}` }, label);
 const subtabs = (items, current, pick) => h('div', { class: 'subtabs', role: 'tablist' }, items.map(([key, label]) =>
   h('button', { type: 'button', role: 'tab', class: key === current ? 'on' : null, 'aria-selected': String(key === current), onclick: () => pick(key) }, label)));
 
@@ -732,15 +766,11 @@ async function viewBuilds() {
   show(nav, state.buildsView === 'catalog' ? catalogView(members) : setupsView(members, slots));
 }
 
+const SETUP_KINDS = ['fighter', 'skin', 'pilot', 'drone', 'sentinel', 'mecha'];
 const setupCard = (s) => h('div', { class: 'setup' },
   h('div', { class: 'row' }, h('b', { class: 'grow' }, s.name || t('formation_n', { n: s.slot })), s.power ? h('span', { class: 'power' }, fmtPower(s.power)) : null),
-  h('div', { class: 'setup-parts' },
-    s.fighter && rarityTag('fighter', s.fighter, `${t('fighter')} · ${s.fighter}`),
-    s.skin && rarityTag('skin', s.skin, `${t('skin')} · ${s.skin}`),
-    s.pilot && rarityTag('pilot', s.pilot, `${t('pilot')} · ${s.pilot}`),
-    s.drone && rarityTag('drone', s.drone, `${t('drone')} · ${s.drone}`),
-    s.sentinel && rarityTag('sentinel', s.sentinel, `${t('sentinel')} · ${s.sentinel}`),
-    s.mecha && rarityTag('mecha', s.mecha, `${t('mecha')} · ${s.mecha}`)),
+  h('div', { class: 'setup-pics' }, SETUP_KINDS.filter((k) => s[k]).map((k) =>
+    h('figure', {}, portrait(k, s[k], rarityOf(k, s[k]), { size: 's', label: `${t(k)} · ${s[k]}` }), h('figcaption', {}, h('small', {}, t(k)), s[k])))),
   s.equipment && h('p', { class: 'muted' }, s.equipment),
   s.note && h('p', { class: 'muted' }, s.note));
 
@@ -758,9 +788,18 @@ function setupsView(members, slots) {
       })),
       h('p', { class: 'muted' }, t('formations_hint'))),
     h('section', {}, h('h2', {}, t('guild_formations', { n: others.length })),
-      others.length ? h('div', { class: 'card list' }, others.map((m) => h('details', { class: 'member' },
-        h('summary', {}, h('span', { class: `grow role-${m.role}` }, m.username), h('span', { class: 'power' }, fmtPower(best(m)))),
-        m.setups.map(setupCard))))
+      others.length ? h('div', { class: 'card list' }, (() => {
+        const top = Math.max(1, ...others.map(best));
+        return others.map((m) => {
+          const main = [...m.setups].sort((a, b) => b.power - a.power)[0];
+          return h('details', { class: 'member' },
+            h('summary', {},
+              main?.pilot ? portrait('pilot', main.pilot, rarityOf('pilot', main.pilot), { size: 'xs' }) : avatar(m.username, { role: m.role }),
+              h('span', { class: 'grow' }, h('span', { class: `role-${m.role}` }, m.username), meter(best(m), top, { tone: 'gold', label: t('power') })),
+              h('span', { class: 'power' }, fmtPower(best(m)))),
+            m.setups.map(setupCard));
+        });
+      })())
         : h('p', { class: 'empty' }, t('guild_formations_empty'))),
   ];
 }
@@ -768,7 +807,12 @@ function setupsView(members, slots) {
 function openSetupSheet(slot, s = {}) {
   const lists = Object.entries(CATALOG).map(([kind, items]) =>
     h('datalist', { id: `dl-${kind}` }, items.map((x) => h('option', { value: x.name }))));
-  const pick = (kind) => field(t(kind), h('input', { name: kind, list: `dl-${kind}`, maxLength: 40, value: s[kind] || '', autocomplete: 'off' }));
+  const pick = (kind) => {
+    const pic = h('span', { class: 'pick-pic' }, portrait(kind, s[kind] || '?', rarityOf(kind, s[kind]), { size: 'xs' }));
+    const input = h('input', { name: kind, list: `dl-${kind}`, maxLength: 40, value: s[kind] || '', autocomplete: 'off',
+      oninput: (e) => pic.replaceChildren(portrait(kind, e.target.value || '?', rarityOf(kind, e.target.value), { size: 'xs' })) });
+    return field(t(kind), h('div', { class: 'pick-row' }, pic, input));
+  };
   sheet(t('formation_n', { n: slot }), (close) => h('form', { onsubmit: act(async (e) => {
     const f = Object.fromEntries(new FormData(e.target));
     await api('PUT', `/api/setups/${slot}`, { ...f, power: parsePower(f.power) });
@@ -804,7 +848,8 @@ function catalogView(members) {
         const group = GEMS.filter((g) => g.cabin === cabin && (!q || norm(`${g.name || ''} ${g.effect.en} ${g.effect.fr}`).includes(q)));
         return group.length ? h('section', {},
           h('h3', { class: `rar-head rar-${r}` }, t(`cabin_${cabin}`)),
-          h('div', { class: 'cat-grid' }, group.map((g) => h('div', { class: `cat-item rar-${r}` },
+          h('div', { class: 'cat-grid' }, group.map((g) => h('div', { class: `cat-item with-pic rar-${r}` },
+            gemIcon(r),
             h('b', {}, g.name || g.effect[uiLang] || g.effect.en),
             g.name && h('small', {}, g.effect[uiLang] || g.effect.en),
             h('small', {}, g.seen))))) : '';
@@ -816,9 +861,10 @@ function catalogView(members) {
       $list.replaceChildren(
         h('p', { class: 'muted' }, t('combos_hint')),
         ...(combos.length ? combos.map((c) => h('article', { class: 'card combo' },
-          h('h3', {}, c.name),
-          h('p', { class: 'combo-bonus' }, `${t(`stat_${c.stat}`)} ${c.value}`),
-          h('div', { class: 'setup-parts' }, c.sentinels.map((x) => rarityTag('sentinel', x)))))
+          h('div', { class: 'row' }, h('h3', { class: 'grow' }, c.name), h('span', { class: 'combo-value' }, c.value)),
+          h('p', { class: 'combo-bonus' }, t(`stat_${c.stat}`)),
+          h('div', { class: 'combo-pics' }, c.sentinels.flatMap((x, i) => [i ? h('span', { class: 'plus' }, '+') : null,
+            h('figure', {}, portrait('sentinel', x, rarityOf('sentinel', x), { size: 'm' }), h('figcaption', {}, x))]))))
           : [h('p', { class: 'empty' }, t('catalog_none'))]));
       return;
     }
@@ -830,10 +876,12 @@ function catalogView(members) {
         ...(souls.length ? souls.map((x) => {
           const n = used.mecha.get(x.name);
           return h('article', { class: `card soul rar-${x.rarity}` },
-            h('div', { class: 'row' }, h('h3', { class: 'grow' }, x.name), n ? h('small', { class: 'used' }, t('used_by', { n })) : null, h('span', { class: 'rar' }, t(`rarity_${x.rarity}`))),
-            h('p', { class: 'combo-bonus' }, x.skill),
-            h('p', {}, x.desc[uiLang] || x.desc.en),
-            h('div', { class: 'setup-parts' }, x.stats.map((st) => h('span', { class: 'tag' }, t(`stat_${st}`)))));
+            portrait('mecha', x.name, x.rarity, { size: 'l' }),
+            h('div', { class: 'grow' },
+              h('div', { class: 'row' }, h('h3', { class: 'grow' }, x.name), n ? h('small', { class: 'used' }, t('used_by', { n })) : null, h('span', { class: 'rar' }, t(`rarity_${x.rarity}`))),
+              h('p', { class: 'combo-bonus' }, x.skill),
+              h('p', {}, x.desc[uiLang] || x.desc.en),
+              h('div', { class: 'setup-parts' }, x.stats.map((st) => h('span', { class: 'tag' }, t(`stat_${st}`))))));
         }) : [h('p', { class: 'empty' }, t('catalog_none'))]));
       return;
     }
@@ -844,7 +892,8 @@ function catalogView(members) {
         h('h3', { class: `rar-head rar-${r}` }, `${t(`rarity_${r}`)} (${group.length})`),
         h('div', { class: 'cat-grid' }, group.map((x) => {
           const n = used[k].get(x.name);
-          return h('div', { class: `cat-item rar-${r}` },
+          return h('div', { class: `cat-item with-pic cat-${k} rar-${r}` },
+            portrait(k, x.name, r, { size: k === 'fighter' || k === 'skin' ? 'wide' : 'm' }),
             h('b', {}, x.name),
             x.combo && h('small', {}, x.combo),
             x.damage && h('small', {}, `${x.grade} · ${t(`dmg_${x.damage}`)}`),
@@ -961,7 +1010,7 @@ async function viewChat() {
 
   show(
     h('div', { class: 'channels', role: 'tablist' }, state.channels.map((c) =>
-      h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, t(`ch_${c.slug}`)))),
+      h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, glyph({ war: 'sword', builds: 'star' }[c.slug] || 'hash'), t(`ch_${c.slug}`)))),
     $messages,
     composer,
   );
@@ -990,6 +1039,7 @@ function messageEl(m, prev) {
   const tr = h('p', { class: 'translation', hidden: true });
   const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}`, 'data-msg': m.id },
     prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
+    !grouped && avatar(m.username, { role: m.role, size: 'm' }),
     !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
     m.body && msgBody(m.body),
     m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
@@ -1035,6 +1085,7 @@ async function viewGuild() {
     const lead = state.me.role === 'leader' && m.id !== state.me.id;
     return h('details', { class: 'member' },
       h('summary', {},
+        avatar(m.username, { role: m.role }),
         h('span', { class: `grow role-${m.role}` }, m.username),
         officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
         h('span', { class: 'muted' }, t(`role_${m.role}`))),
@@ -1046,21 +1097,33 @@ async function viewGuild() {
   };
 
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
+  const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
   const rosterRow = (r) => h(officer ? 'button' : 'div', { class: 'row roster-row', type: officer ? 'button' : null, onclick: officer ? () => openRosterSheet(r) : null },
-    h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`)),
+    avatar(r.name, { role: r.game_role }),
+    h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
+      meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
     h('span', { class: 'power' }, fmtPower(r.power)),
     r.account?.status === 'active' ? h('span', { class: 'tag' }, t('in_app'))
       : r.account ? h('span', { class: 'tag warn' }, t('waiting_short')) : h('span', { class: 'tag muted' }, t('not_in_app')));
 
+  const inApp = roster.filter((r) => r.account?.status === 'active').length;
+  const totalPower = roster.reduce((n, r) => n + (r.power || 0), 0);
   show(
     h('h1', {}, state.config.guildName),
+    roster.length ? h('div', { class: 'stats' },
+      stat(`${roster.length}/20`, t('vs_in_guild'), 'users', 'cyan'),
+      stat(fmtPower(totalPower), t('vs_total_power'), 'bolt', 'gold'),
+      stat(`${inApp}/${roster.length}`, t('vs_in_app'), 'check', 'ok')) : null,
+    roster.length ? h('div', { class: 'card gauge-card' },
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, t('vs_app_coverage')), h('b', {}, `${Math.round((inApp / roster.length) * 100)}%`)),
+      meter(inApp, roster.length, { tone: 'ok' })) : null,
     pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
       h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username, ' ',
           inRoster.has(m.id) ? h('span', { class: 'tag' }, t('in_roster')) : h('span', { class: 'tag warn' }, t('not_in_roster'))),
         h('button', { class: 'btn quiet', onclick: post(`/api/members/${m.id}/remove`) }, t('reject')),
         h('button', { class: 'btn primary', onclick: post(`/api/members/${m.id}/approve`) }, t('approve'))))) : null,
 
-    h('section', {}, h('h2', {}, t('roster_title', { n: roster.length })),
+    h('section', {}, h('h2', {}, titled('users', t('roster_title', { n: roster.length }))),
       h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
       officer && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
 

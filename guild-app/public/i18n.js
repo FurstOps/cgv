@@ -7,6 +7,11 @@ export const LANGS = {
 };
 
 const en = {
+  // visuals
+  vs_open_calls: 'open calls', vs_helpers_on_way: 'on their way', vs_free_slots: 'free slots',
+  vs_war_progress: '{n} of {total} enemies down', vs_still_up: 'still up', vs_items_down: 'item down', vs_need_players: 'need players',
+  vs_live: 'Live', vs_rsvp_in: 'in', vs_rsvp_out: 'out', vs_rsvp_none: 'no answer',
+  vs_in_guild: 'in the guild', vs_total_power: 'total power', vs_in_app: 'in the app', vs_app_coverage: 'Guild members using the app',
   // tabs
   tab_help: 'Help', tab_war: 'War', tab_battle: 'Battle', tab_builds: 'Builds', tab_chat: 'Chat', tab_guild: 'Guild',
   // sign in
@@ -191,6 +196,11 @@ const en = {
 };
 
 const fr = {
+  // visuels
+  vs_open_calls: 'appels ouverts', vs_helpers_on_way: 'en route', vs_free_slots: 'places libres',
+  vs_war_progress: '{n} ennemis sur {total} tombés', vs_still_up: 'encore debout', vs_items_down: 'objet tombé', vs_need_players: 'à attribuer',
+  vs_live: 'En cours', vs_rsvp_in: 'présents', vs_rsvp_out: 'absents', vs_rsvp_none: 'sans réponse',
+  vs_in_guild: 'dans la guilde', vs_total_power: 'puissance totale', vs_in_app: "dans l'appli", vs_app_coverage: "Membres de la guilde sur l'appli",
   tab_help: 'Aide', tab_war: 'Guerre', tab_battle: 'Bataille', tab_builds: 'Configs', tab_chat: 'Tchat', tab_guild: 'Guilde',
   sign_in: 'Se connecter', join: 'Rejoindre la guilde', create_guild: 'Créer le compte du chef',
   username: 'Nom en jeu', username_hint: 'Mets exactement ton nom dans Wing Fighter. Un officier le compare à la liste de la guilde.',
