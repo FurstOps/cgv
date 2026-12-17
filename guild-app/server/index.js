@@ -328,6 +328,62 @@ app.post('/api/members/:id/role', leader, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- in-game roster ----------
+// Game names carry decorations and accents (⁓XFRΞSS⁓, Ngọcminh): compare on letters and digits only.
+const nameKey = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[Ξ∃Ǝ]/g, 'e').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const GAME_ROLES = ['leader', 'officer', 'member'];
+
+app.get('/api/roster', active, (req, res) => {
+  const accounts = new Map();
+  for (const u of db.prepare("SELECT id, username, status FROM users WHERE status IN ('active','pending')").all()) accounts.set(nameKey(u.username), u);
+  const rows = db.prepare(
+    `SELECT id, name, game_role, level, power FROM roster
+     ORDER BY CASE game_role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, power DESC`
+  ).all().map((r) => {
+    const a = accounts.get(nameKey(r.name));
+    return { ...r, account: a ? { id: a.id, username: a.username, status: a.status } : null };
+  });
+  res.json({ roster: rows });
+});
+
+function rosterFields(b, row = {}) {
+  const name = b.name !== undefined ? str(b.name, 32).replace(/[\u0000-\u001f\u007f]/g, '') : row.name;
+  if (!name || name.length < 2) fail(400, 'name_too_short');
+  const game_role = b.game_role !== undefined ? b.game_role : row.game_role || 'member';
+  if (!GAME_ROLES.includes(game_role)) fail(400, 'bad_role');
+  const level = b.level !== undefined ? int(b.level, 0, 999, -1) : row.level ?? 0;
+  const power = b.power !== undefined ? int(b.power, 0, 1e12, -1) : row.power ?? 0;
+  if (level < 0 || power < 0) fail(400, 'bad_number');
+  return { name, game_role, level, power };
+}
+const rosterSave = (fn) => {
+  try { return fn(); } catch (e) { if (/UNIQUE/.test(e.message)) fail(409, 'already_in_roster'); throw e; }
+};
+
+app.post('/api/roster', officer, (req, res) => {
+  const f = rosterFields(req.body || {});
+  const id = rosterSave(() => db.prepare('INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(f.name, f.game_role, f.level, f.power, now()).lastInsertRowid);
+  audit(req.user.username, 'roster_added', f.name);
+  broadcast('members');
+  res.json({ id: Number(id) });
+});
+app.patch('/api/roster/:id', officer, (req, res) => {
+  const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
+  const f = rosterFields(req.body || {}, row);
+  rosterSave(() => db.prepare('UPDATE roster SET name = ?, game_role = ?, level = ?, power = ?, updated_at = ? WHERE id = ?')
+    .run(f.name, f.game_role, f.level, f.power, now(), row.id));
+  broadcast('members');
+  res.json({ ok: true });
+});
+app.delete('/api/roster/:id', officer, (req, res) => {
+  const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
+  db.prepare('DELETE FROM roster WHERE id = ?').run(row.id);
+  audit(req.user.username, 'roster_removed', row.name);
+  broadcast('members');
+  res.json({ ok: true });
+});
+
 app.get('/api/audit', officer, (req, res) => {
   res.json({ entries: db.prepare('SELECT actor, action, target, created_at FROM audit ORDER BY id DESC LIMIT 60').all() });
 });
