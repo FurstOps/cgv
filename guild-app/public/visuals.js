@@ -32,11 +32,14 @@ export function artUrl(kind, name) {
   return HAVE[folder]?.has(s) ? `/art/${folder}/${s}.webp` : null;
 }
 
+// Grade shown on the frame, the same for every kind (Fred, 17/12/2026); kept in step with GRADES in catalog.js.
+const GRADE = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N', green: 'G' };
 // Framed picture of a catalog entry, in the rarity colour. Falls back to the initials when there is no picture.
 export function portrait(kind, name, rarity, { size = 'm', label } = {}) {
   const url = artUrl(kind, name);
   return el('span', { class: `pic pic-${kind} pic-${size} rar-${rarity || 'none'}`, title: label || name },
-    url ? el('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { class: 'pic-mono' }, initials(name)));
+    url ? el('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { class: 'pic-mono' }, initials(name)),
+    GRADE[rarity] && size !== 'xs' ? el('span', { class: 'pic-grade' }, GRADE[rarity]) : null);
 }
 
 // ---------- people ----------

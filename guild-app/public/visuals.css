@@ -316,3 +316,7 @@ details.fp-fs { padding-bottom: .6rem; }
 @media (min-width: 520px) { .fp-grid4 { grid-template-columns: repeat(4, 1fr); } }
 .fp-head .btn { align-self: flex-start; }
 @media (max-width: 380px) { .fp-stats { grid-template-columns: 1fr; } .fp-box { width: 56px; height: 56px; } }
+/* grade on the frame (SSR, SR, R, N, G), same colour code for every kind */
+.pic-grade { position: absolute; top: 2px; right: 2px; z-index: 1; padding: 0 3px; border-radius: 3px; font: 800 .58rem/1.35 var(--body);
+  letter-spacing: .02em; color: #fff; background: var(--rar); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); text-shadow: 0 1px 1px rgba(0, 0, 0, .6); pointer-events: none; }
+.pic-l .pic-grade, .pic-m .pic-grade, .pic-wide .pic-grade { font-size: .68rem; top: 4px; right: 4px; }
