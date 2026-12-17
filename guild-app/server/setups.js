@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS setups (
   power INTEGER NOT NULL DEFAULT 0,
   equipment TEXT NOT NULL DEFAULT '',
   fighter TEXT NOT NULL DEFAULT '',
+  skin TEXT NOT NULL DEFAULT '',          -- fighter skin (Mimétisme)
   pilot TEXT NOT NULL DEFAULT '',
   drone TEXT NOT NULL DEFAULT '',
   sentinel TEXT NOT NULL DEFAULT '',
@@ -22,23 +23,23 @@ CREATE TABLE IF NOT EXISTS setups (
 `);
 
 export const SLOTS = 3;
-const FIELDS = ['name', 'power', 'equipment', 'fighter', 'pilot', 'drone', 'sentinel', 'mecha', 'note'];
+const FIELDS = ['name', 'power', 'equipment', 'fighter', 'skin', 'pilot', 'drone', 'sentinel', 'mecha', 'note'];
 
 // Fred's (XFRESS) three formations from his screenshots of 17/12/2026, given to his account once it exists.
 const EQUIP = 'Set Conquérant 5/5 (345 / 345 / 345 / 315), gems 12/12';
 const SEED = {
   xfress: [
-    { slot: 1, name: 'Pour PvP', power: 53954932, equipment: `${EQUIP}, no Ultimate`, fighter: 'Conquérant', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Bombardier', mecha: 'Esprit Aqueux', note: 'Drone Lv 131, sentinel Lv 118, mecha soul Lv 11' },
-    { slot: 2, name: 'PvP critique', power: 54348478, equipment: `${EQUIP}, no Ultimate`, fighter: 'Conquérant', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Bombardier', mecha: 'Esprit Aqueux', note: 'Selected in game. Drone Lv 131, sentinel Lv 118, mecha soul Lv 11' },
-    { slot: 3, name: 'boss', power: 51443245, equipment: `${EQUIP}, Ultimate Lv 360`, fighter: 'Conquérant', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Plume Rapide', mecha: '', note: 'Drone Lv 131, sentinel Lv 96. Mecha soul Lv 11 (not in the catalog screenshots yet)' },
+    { slot: 1, name: 'Pour PvP', power: 53954932, equipment: `${EQUIP}, no Ultimate`, fighter: 'Conquérant', skin: 'Corgi', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Bombardier', mecha: 'Esprit Aqueux', note: 'Drone Lv 131, sentinel Lv 118, mecha soul Lv 11' },
+    { slot: 2, name: 'PvP critique', power: 54348478, equipment: `${EQUIP}, no Ultimate`, fighter: 'Conquérant', skin: 'Corgi', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Bombardier', mecha: 'Esprit Aqueux', note: 'Selected in game. Drone Lv 131, sentinel Lv 118, mecha soul Lv 11' },
+    { slot: 3, name: 'boss', power: 51443245, equipment: `${EQUIP}, Ultimate Lv 360`, fighter: 'Conquérant', skin: 'Corgi', pilot: 'Héphaïstos', drone: 'Lyre', sentinel: 'Plume Rapide', mecha: '', note: 'Drone Lv 131, sentinel Lv 96. Mecha soul Lv 11 (not in the catalog screenshots yet)' },
   ],
 };
 
 export function mountSetups(app, { active, broadcast, str, fail, nameKey, parsePower }) {
   const upsert = db.prepare(
-    `INSERT INTO setups (user_id, slot, name, power, equipment, fighter, pilot, drone, sentinel, mecha, note, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, slot) DO UPDATE SET name = excluded.name, power = excluded.power, equipment = excluded.equipment, fighter = excluded.fighter,
+    `INSERT INTO setups (user_id, slot, name, power, equipment, fighter, skin, pilot, drone, sentinel, mecha, note, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, slot) DO UPDATE SET name = excluded.name, power = excluded.power, equipment = excluded.equipment, fighter = excluded.fighter, skin = excluded.skin,
        pilot = excluded.pilot, drone = excluded.drone, sentinel = excluded.sentinel, mecha = excluded.mecha, note = excluded.note, updated_at = excluded.updated_at`
   );
 
@@ -48,7 +49,7 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
       const key = nameKey(u.username);
       if (!SEED[key] || getSetting(`setups_seeded:${key}`)) continue;
       const has = db.prepare('SELECT 1 FROM setups WHERE user_id = ?').get(u.id);
-      if (!has) for (const s of SEED[key]) upsert.run(u.id, s.slot, s.name, s.power, s.equipment, s.fighter, s.pilot, s.drone, s.sentinel, s.mecha, s.note, now());
+      if (!has) for (const s of SEED[key]) upsert.run(u.id, s.slot, s.name, s.power, s.equipment, s.fighter, s.skin, s.pilot, s.drone, s.sentinel, s.mecha, s.note, now());
       setSetting(`setups_seeded:${key}`, '1');
     }
   }
@@ -78,11 +79,11 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
     const power = typeof b.power === 'number' ? Math.round(b.power) : parsePower(b.power ?? '');
     if (!Number.isFinite(power) || power < 0 || power > 1e12) fail(400, 'bad_number');
     const f = {
-      name: str(b.name, 40), power, equipment: str(b.equipment, 200), fighter: str(b.fighter, 40),
+      name: str(b.name, 40), power, equipment: str(b.equipment, 200), fighter: str(b.fighter, 40), skin: str(b.skin, 40),
       pilot: str(b.pilot, 40), drone: str(b.drone, 40), sentinel: str(b.sentinel, 40), mecha: str(b.mecha, 40), note: str(b.note, 200),
     };
     if (!FIELDS.some((k) => f[k])) fail(400, 'empty_setup');
-    upsert.run(req.user.id, slot, f.name, f.power, f.equipment, f.fighter, f.pilot, f.drone, f.sentinel, f.mecha, f.note, now());
+    upsert.run(req.user.id, slot, f.name, f.power, f.equipment, f.fighter, f.skin, f.pilot, f.drone, f.sentinel, f.mecha, f.note, now());
     broadcast('setups');
     res.json({ ok: true });
   });

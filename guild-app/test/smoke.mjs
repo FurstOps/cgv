@@ -110,6 +110,7 @@ async function run() {
   assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].power, 3100000);
   assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].mecha, 'Libellule');
   assert.equal(sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].fighter, 'Conquérant');
+  assert.equal(sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].skin, 'Corgi');
   assert.equal(sm[0].username, '⁓XFRΞSS⁓'); // sorted by best power
   await lead.ok('POST', `/api/members/${sm[0].id}/remove`); // keep the member counts below unchanged
   assert.equal((await lead.ok('GET', '/api/setups')).members.length, 1);

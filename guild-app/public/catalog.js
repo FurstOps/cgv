@@ -13,6 +13,14 @@ export const FIGHTERS = [
   { name: 'Thor', rarity: 'red', grade: 'SSR', damage: 'energy' },
 ];
 
+// Fighter skins (Mimétisme), all from limited events. kind: standard | holo (holographic).
+// bonus is what the screenshots of 17/12/2026 show; Everblaze's was not visible.
+export const SKINS = [
+  { name: 'Corgi', rarity: 'purple', grade: 'R', kind: 'standard', bonus: { en: 'Combat resistance boost +5% at Lv 5, +1% per level', fr: 'Boost des Résistances au Combat +5 % au niv. 5, +1 % par niveau' } },
+  { name: 'Everblaze', rarity: 'purple', grade: 'R', kind: 'standard', bonus: null },
+  { name: 'Leviathan', rarity: 'orange', grade: 'SR', kind: 'holo', bonus: { en: 'Combat attribute boost +10% at max level', fr: 'Boost des Attributs de Combat +10 % au niveau max' } },
+];
+
 // Pilots: the Recruit screen sorted by quality. Leonalra and Fina Star were not recruited yet on the screenshots.
 export const PILOTS = [
   ...list('red', ['Léna', 'Rosalinde', 'Seraphina', 'Elandir', 'Auraeon', 'Leonalra']),
@@ -131,4 +139,4 @@ export const MECHA_SOULS = [
 ];
 
 export const rarityOf = (kind, name) =>
-  ({ fighter: FIGHTERS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;
+  ({ fighter: FIGHTERS, skin: SKINS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;
