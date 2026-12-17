@@ -136,6 +136,9 @@ export const MECHA_SOULS = [
   soul('Libellule', 'purple', 'Détonation', ['phys_pen', 'sentinel_boost', 'electric', 'burn_weaken'],
     'Every 2 s: chance to deal 520% damage to the enemy. +8% chance per 10% of burn boost above the target’s burn weakening (max 80%).',
     'Toutes les 2 s : chance d’infliger 520 % de dégâts à l’ennemi. +8 % de chance par tranche de 10 % de renforcement de brûlure au-dessus de l’affaiblissement de la cible (max 80 %).'),
+  soul('Boule de Feu', 'green', 'Analyse Tactique', ['phys_def', 'heal_boost', 'counter', 'crit_res'],
+    'At the start of the fight: +20.1% damage against bosses until the end of the fight.',
+    'Au début du combat : +20,1 % de bonus aux dégâts contre les boss, jusqu’à la fin du combat.'),
 ];
 
 export const rarityOf = (kind, name) =>

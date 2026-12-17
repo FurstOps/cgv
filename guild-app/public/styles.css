@@ -259,3 +259,20 @@ button.roster-row { cursor: pointer; }
 .soul { box-shadow: inset 4px 0 0 var(--rar); }
 .soul h3 { color: var(--rar); margin: 0; }
 .soul p { font-size: .9rem; margin: .25rem 0; }
+
+/* planet war */
+.pw-gap { margin: .2rem 0 .6rem; color: var(--signal); font-weight: 600; }
+.pw-score { padding: .35rem 0; }
+.pw-score + .pw-score { border-top: 1px solid var(--plate); }
+.pw-score.ours { color: var(--signal); }
+.pw-rank { width: 1.6rem; color: var(--haze); font-variant-numeric: tabular-nums; }
+.pw-rules { margin-top: 1.25rem; }
+.pw-rules summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.pw-rules ul { margin: .4rem 0 0; padding-left: 1.1rem; }
+.pw-rules li + li { margin-top: .35rem; }
+.list .row.me > .grow { font-weight: 600; }
+.pw-loss { padding: .6rem 0; }
+.pw-loss + .pw-loss { border-top: 1px solid var(--plate); }
+.pw-loss p { margin: 0 0 .5rem; }
+.pw-loss small { color: var(--haze); }
+.pw-retaker { color: var(--signal); font-weight: 600; }
