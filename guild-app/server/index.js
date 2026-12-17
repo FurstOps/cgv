@@ -9,7 +9,7 @@ import { translate, translateEnabled } from './translate.js';
 import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
 import { mountPlanets } from './planets.js';
-import { mountWarPlan, MAX_FIGHTERS } from './warplan.js';
+import { mountWarPlan, MAX_FIGHTERS, addSlots, nextEnemyPos, fighters, enemyLabel } from './warplan.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
@@ -646,7 +646,9 @@ app.get('/api/war', active, (req, res) => {
 app.post('/api/war', officer, (req, res) => {
   const opponent = str(req.body?.opponent, 60) || fail(400, 'name_too_short');
   db.prepare("UPDATE wars SET status = 'ended' WHERE status = 'active'").run();
-  db.prepare('INSERT INTO wars (opponent, created_by, created_at) VALUES (?, ?, ?)').run(opponent, req.user.id, now());
+  const { lastInsertRowid: warId } = db.prepare('INSERT INTO wars (opponent, created_by, created_at) VALUES (?, ?, ?)').run(opponent, req.user.id, now());
+  // The game matches us with a guild of the same size: open an enemy grid as big as ours, powers to type in.
+  addSlots(Number(warId), fighters().length);
   broadcast('war');
   notify(activeUserIds(req.user.id), 'war', 'war_start', { opponent }, { url: '/#war', tag: 'war' });
   res.json({ ok: true });
@@ -682,11 +684,12 @@ app.post('/api/war/:id/enemies', officer, (req, res) => {
   // A guild has 20 fighters at most, and the server matches us with a guild of the same size.
   const have = db.prepare('SELECT COUNT(*) AS n FROM enemies WHERE war_id = ?').get(war.id).n;
   if (have + lines.length > MAX_FIGHTERS) fail(400, 'too_many_enemies');
-  const ins = db.prepare('INSERT INTO enemies (war_id, name, power) VALUES (?, ?, ?)');
+  const ins = db.prepare('INSERT INTO enemies (war_id, name, power, pos) VALUES (?, ?, ?, ?)');
+  let pos = nextEnemyPos(war.id);
   tx(() => {
     for (const line of lines) {
       const m = /^(.*?)[\s:;\t]+([\d.,]+\s*[kmb]?)$/i.exec(line);
-      ins.run(war.id, (m ? m[1] : line).slice(0, 40), m ? parsePower(m[2]) : 0);
+      ins.run(war.id, (m ? m[1] : line).slice(0, 40), m ? parsePower(m[2]) : 0, pos++);
     }
   });
   broadcast('war');
@@ -718,7 +721,7 @@ app.patch('/api/enemies/:id', active, (req, res) => {
     set[slot] = v;
   }
   if (isOfficer(me)) {
-    if (typeof b.name === 'string' && str(b.name, 40)) set.name = str(b.name, 40);
+    if (typeof b.name === 'string') set.name = str(b.name, 40); // optional: the power is what identifies an enemy
     if (b.power !== undefined) set.power = parsePower(b.power);
     if (typeof b.note === 'string') set.note = str(b.note, 120);
   }
@@ -726,7 +729,7 @@ app.patch('/api/enemies/:id', active, (req, res) => {
   if (!keys.length) fail(400, 'nothing_to_change');
   db.prepare(`UPDATE enemies SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => set[k]), e.id);
 
-  const name = set.name || e.name;
+  const name = enemyLabel({ ...e, ...set });
   const o = { urgent: true, url: '/#war', tag: `enemy-${e.id}` };
   for (const [slot, role] of [['breaker_id', 'breaker'], ['finisher_id', 'finisher']]) {
     if (set[slot] && set[slot] !== e[slot] && set[slot] !== me.id) notify([set[slot]], 'war', 'assigned', { enemy: name, role }, o);
