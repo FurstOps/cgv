@@ -75,6 +75,11 @@ const en = {
   bf_side: 'Type', bf_side_attack: 'Target to attack', bf_side_defend: 'Position to hold', bf_note_ph: 'e.g. strong defenders, go 3 at once',
   bf_delete_confirm: 'Delete {name}? The members posted there lose their post.',
   // war plan
+  wb_mode_place: 'Place', wb_mode_target: 'Targets', wb_type_power: 'power?', wb_add_slot: 'Add',
+  wb_help_place: 'Drag a fighter onto another square to swap them, so the grid matches the game. Tap an enemy to type its power.',
+  wb_powers_typed: 'enemy powers typed', wb_type_powers: 'Type the enemy powers', wb_go_targets: 'Grid ready: give the targets',
+  wb_enemy_n: 'Enemy no. {n}', wb_name_ph: 'Only if easy to type', wb_name_optional: 'Name (optional)',
+  wb_prev: 'Back', wb_next: 'Next', wb_remove_slot: 'Remove square',
   wb_title: 'Attack plan', wb_reset: 'New attacks at {time} (in {left})', do_attack: 'Attack {name}', attack_done: 'Done',
   wb_help_officer: 'Slide your finger from one of our fighters to an enemy to give them that target. {max} attacks a day each. Tap a fighter to see their list.',
   wb_help: 'Your targets are the lines leaving your fighter. Tap another fighter to see theirs.',
@@ -277,6 +282,11 @@ const fr = {
   bf_side: 'Type', bf_side_attack: 'Cible à attaquer', bf_side_defend: 'Position à tenir', bf_note_ph: 'ex. défense solide, y aller à 3',
   bf_delete_confirm: 'Supprimer {name} ? Les membres postés dessus perdent leur poste.',
   // plan d'attaque
+  wb_mode_place: 'Placer', wb_mode_target: 'Cibles', wb_type_power: 'puissance ?', wb_add_slot: 'Ajouter',
+  wb_help_place: "Glisse un chasseur sur une autre case pour les échanger, pour que la grille colle au jeu. Touche un ennemi pour saisir sa puissance.",
+  wb_powers_typed: 'puissances ennemies saisies', wb_type_powers: 'Saisir les puissances ennemies', wb_go_targets: 'Grille prête : donner les cibles',
+  wb_enemy_n: 'Ennemi n°{n}', wb_name_ph: 'Seulement si facile à taper', wb_name_optional: 'Nom (facultatif)',
+  wb_prev: 'Retour', wb_next: 'Suivant', wb_remove_slot: 'Retirer la case',
   wb_title: "Plan d'attaque", wb_reset: 'Nouvelles attaques à {time} (dans {left})', do_attack: 'Attaquer {name}', attack_done: 'Fait',
   wb_help_officer: "Glisse le doigt d'un de nos chasseurs vers un ennemi pour lui donner cette cible. {max} attaques par jour chacun. Touche un chasseur pour voir sa liste.",
   wb_help: "Tes cibles sont les traits qui partent de ton chasseur. Touche un autre chasseur pour voir les siennes.",

@@ -229,3 +229,35 @@
 .wb-attack .btn { padding: .3rem .6rem; }
 .wb-n { width: 1.4rem; height: 1.4rem; display: grid; place-items: center; border-radius: 50%; background: rgba(247, 207, 79, .2); font-size: .75rem; font-weight: 700; }
 .wb-attack.done .wb-n { background: rgba(69, 224, 138, .25); }
+
+/* war grid: modes, enemy squares, placing */
+.wb-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: .4rem 0; border-radius: 12px; background: rgba(6, 18, 34, .8); border: 1px solid var(--frame); }
+.wb-modes button { position: relative; display: flex; align-items: center; justify-content: center; gap: .4rem; min-height: 46px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--haze); font: inherit; font-weight: 600; font-size: 1rem; }
+.wb-modes button.on { background: linear-gradient(to bottom, #2b6fb4, #174a80); color: #fff; box-shadow: 0 0 10px rgba(54, 169, 255, .45); }
+.wb-badge { font-style: normal; min-width: 1.3rem; padding: 0 .35rem; border-radius: 10px; background: var(--signal); color: #1a1200; font-size: .75rem; }
+.wb-enemy { min-height: 64px; justify-content: center; }
+.wb-slot { position: absolute; top: 2px; left: 4px; font-size: .58rem; color: rgba(255, 179, 179, .7); }
+.wb-power { font-size: 1rem; font-weight: 800; color: #ff8c8c; text-shadow: 0 0 6px rgba(255, 70, 70, .4); line-height: 1.1; }
+.wb-enemy.empty { background: rgba(255, 91, 91, .07); box-shadow: inset 0 0 0 1px dashed rgba(255, 140, 140, .4); outline: 1px dashed rgba(255, 140, 140, .45); outline-offset: -3px; }
+.wb-enemy.empty .wb-power { color: var(--signal); font-size: 1.3rem; }
+.wb-enemy.empty b { color: var(--haze); font-weight: 400; }
+.wb-add { border: 1px dashed var(--frame); background: transparent; color: var(--haze); font: inherit; min-height: 64px; justify-content: center; }
+.wb-add strong { font-size: 1.3rem; color: var(--cyan); }
+.wb-place .wb-cell.grab { cursor: grab; }
+.wb-cell.lifted { opacity: .25; }
+.wb-ghost { position: fixed; z-index: 10000; pointer-events: none; transform: scale(1.12); background: rgba(14, 36, 64, .95);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .6), inset 0 0 0 2px var(--cyan); border-radius: 10px; }
+.wb-place .wb-cell.hover { box-shadow: inset 0 0 0 2px var(--cyan); background: rgba(63, 227, 236, .15); }
+.wb-power-form { display: grid; gap: .7rem; }
+.wb-power-row { display: flex; gap: .5rem; align-items: stretch; }
+.wb-power-input { flex: 1; min-width: 0; font-size: 2rem !important; font-weight: 800; text-align: center; padding: .4rem !important; }
+.wb-units { display: flex; gap: 4px; }
+.wb-units .chip span { min-width: 2.6rem; min-height: 100%; display: grid; place-items: center; font-weight: 700; font-size: 1.1rem; }
+.wb-dots { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.wb-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(147, 182, 214, .25); }
+.wb-dots i.on { background: var(--clear); }
+.wb-dots i.cur { outline: 2px solid var(--signal); outline-offset: 1px; }
+.enemy-details { margin: 1rem 0; }
+.enemy-details > summary { cursor: pointer; padding: .6rem 0; font-weight: 600; display: flex; align-items: center; gap: .4rem; }
+.wb-reset { display: flex; align-items: center; gap: .35rem; font-size: .85rem; margin: .2rem 0; }

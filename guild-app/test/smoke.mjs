@@ -131,6 +131,29 @@ async function run() {
   await mem.refused(403, 'POST', '/api/war', { opponent: 'Legend' });
   await lead.ok('POST', '/api/war', { opponent: 'Legend' });
   let { war } = await lead.ok('GET', '/api/war');
+  // an empty enemy grid as big as ours is opened; powers are typed in, names are optional
+  const { roster: ours } = await lead.ok('GET', '/api/roster');
+  assert.equal(war.enemies.length, ours.length);
+  assert.deepEqual(war.enemies.map((e) => [e.name, e.power, e.pos]).slice(0, 2), [['', 0, 0], ['', 0, 1]]);
+  await lead.ok('PATCH', `/api/enemies/${war.enemies[1].id}`, { power: '12,5M' });
+  await mem.refused(403, 'POST', `/api/war/${war.id}/slots`, { count: 12 });
+  await lead.ok('POST', `/api/war/${war.id}/slots`, { count: ours.length + 1 });
+  await lead.refused(400, 'POST', `/api/war/${war.id}/slots`, { count: 3 });
+  ({ war } = await lead.ok('GET', '/api/war'));
+  assert.equal(war.enemies.length, ours.length + 1);
+  assert.equal(war.enemies[0].power, 12500000);
+  // officers drag fighters around to match the game grid
+  const order = war.enemies.map((e) => e.id).sort((x, y) => y - x);
+  await mem.refused(403, 'POST', `/api/war/${war.id}/order`, { side: 'theirs', ids: order });
+  await lead.refused(400, 'POST', `/api/war/${war.id}/order`, { side: 'theirs', ids: order.slice(1) });
+  await lead.ok('POST', `/api/war/${war.id}/order`, { side: 'theirs', ids: order });
+  ({ war } = await lead.ok('GET', '/api/war'));
+  assert.equal(war.enemies.find((e) => e.id === order[0]).pos, 0);
+  const ourOrder = war.plan.fighters.map((f) => f.id).reverse();
+  await lead.ok('POST', `/api/war/${war.id}/order`, { side: 'ours', ids: ourOrder });
+  ({ war } = await lead.ok('GET', '/api/war'));
+  assert.deepEqual(war.plan.fighters.map((f) => f.id), ourOrder);
+  for (const e of war.enemies) await lead.ok('DELETE', `/api/enemies/${e.id}`);
   await lead.ok('PATCH', `/api/war/${war.id}`, { brief: 'Weak players drop items first.' });
   await lead.ok('POST', `/api/war/${war.id}/enemies`, { text: 'BoyPhố 7,88M\nNhuan Tam 735.41K\nphao91106 1470000\nNoPower' });
   ({ war } = await mem.ok('GET', '/api/war'));
