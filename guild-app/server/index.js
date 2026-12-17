@@ -118,9 +118,10 @@ function startSession(req, res, userId) {
   db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, ?, ?, ?)').run(sha(token), userId, now(), now());
   res.append('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${req.secure ? '; Secure' : ''}`);
 }
+const validTz = (tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } };
 const publicUser = (u) => ({
   id: u.id, username: u.username, role: u.role, status: u.status, lang: u.lang,
-  auto_translate: !!u.auto_translate, notify: JSON.parse(u.notify || '{}'),
+  auto_translate: !!u.auto_translate, notify: JSON.parse(u.notify || '{}'), tz: u.tz || '',
 });
 
 // ---------- public ----------
@@ -213,6 +214,7 @@ const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin'];
 app.patch('/api/me', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(b.lang, req.user.id);
+  if (typeof b.tz === 'string' && b.tz.length <= 64 && validTz(b.tz)) db.prepare('UPDATE users SET tz = ? WHERE id = ?').run(b.tz, req.user.id);
   if (typeof b.auto_translate === 'boolean') db.prepare('UPDATE users SET auto_translate = ? WHERE id = ?').run(b.auto_translate ? 1 : 0, req.user.id);
   if (b.notify && typeof b.notify === 'object') {
     const clean = {};

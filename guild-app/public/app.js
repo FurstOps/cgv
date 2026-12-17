@@ -102,6 +102,9 @@ async function loadMe() {
   const d = await api('GET', '/api/me');
   Object.assign(state, { me: d.user, vapidKey: d.vapidKey, translate: d.translate, channels: d.channels });
   setLang(state.me.lang);
+  // Tell the server this phone's time zone, so notifications give times as the phone shows them.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz && tz !== state.me.tz && state.me.status === 'active') api('PATCH', '/api/me', { tz }).then((r) => { state.me.tz = r.user.tz; }).catch(() => {});
 }
 window.addEventListener('hashchange', () => {
   const [tab, sub] = location.hash.slice(1).split('/');
@@ -421,9 +424,10 @@ function openEnemySheet(e) {
 
 // ---------- hyper battlefield ----------
 const toLocalInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
-// Next Saturday 12:00 UTC+0 as a starting suggestion; the real time shows in-game after signup.
+// Next Saturday 13:00 UTC (14:00 in Paris in winter) as a starting suggestion; the game runs on UTC+0
+// and the exact time shows in-game after signup. The form shows it in this phone's time zone.
 function nextSaturday() {
-  const d = new Date(); d.setUTCHours(12, 0, 0, 0);
+  const d = new Date(); d.setUTCHours(13, 0, 0, 0);
   d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || (d < new Date() ? 7 : 0)));
   return d.getTime();
 }

@@ -240,6 +240,8 @@ async function run() {
   await mem.refused(400, 'POST', `/api/channels/${ch[2].id}/messages`, { body: '   ' });
   const { message } = await mem.ok('POST', `/api/channels/${ch[2].id}/messages`, { body: 'Which wingman for @Trainer build?' });
   await lead.ok('PATCH', '/api/me', { lang: 'fr' });
+  assert.equal((await lead.ok('PATCH', '/api/me', { tz: 'America/Montreal' })).user.tz, 'America/Montreal');
+  assert.equal((await lead.ok('PATCH', '/api/me', { tz: 'Not/AZone' })).user.tz, 'America/Montreal'); // unknown zones are ignored
   assert.equal((await lead.ok('POST', `/api/messages/${message.id}/translate`)).text, '[fr] Which wingman for @Trainer build?');
   const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0]);
   const { image } = await mem.ok('POST', '/api/upload', png, { 'Content-Type': 'image/png' });
