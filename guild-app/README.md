@@ -9,6 +9,8 @@ Appli web installable (PWA) pour coordonner une guilde Wing Fighter, hébergée 
 - **Tchat** : trois canaux (Général, Guerre, Builds), captures d'écran, mentions `@nom` et `@all`, traduction des messages.
 - **Guilde** : invitations, validation des nouveaux, retrait des partants, rôles, rappels programmés, journal des arrivées et départs.
 
+Chaque écran est illustré : portraits des pilotes, drones, sentinelles, âmes Mecha, chasseurs et mimétismes découpés dans les captures du jeu (`public/art/`, liste dans `public/art-index.js`), avatars des membres, jauges, minuteurs en anneau, camembert des présences et classements en barres (`public/visuals.js`, `public/visuals.css`).
+
 L'appli ne lit rien dans le jeu (il n'a pas d'API) : tout part d'une action d'un membre ou d'un rappel programmé.
 
 | Aide | Guerre | Tchat |
