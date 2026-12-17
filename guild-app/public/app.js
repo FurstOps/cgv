@@ -102,6 +102,9 @@ async function loadMe() {
   const d = await api('GET', '/api/me');
   Object.assign(state, { me: d.user, vapidKey: d.vapidKey, translate: d.translate, channels: d.channels });
   setLang(state.me.lang);
+  // Times in notifications follow the member's phone time zone.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz && state.me.status === 'active') api('PATCH', '/api/me', { tz }).catch(() => {});
 }
 window.addEventListener('hashchange', () => {
   const [tab, sub] = location.hash.slice(1).split('/');
@@ -543,7 +546,7 @@ function warBoard(war) {
   return h('section', { class: 'wb-wrap' },
     h('div', { class: 'row section-head' },
       h('h2', { class: 'grow' }, titled('target', t('wb_title'))),
-      h('span', { class: 'muted' }, t('wb_day', { day: new Date(plan.day + 'T12:00').toLocaleDateString(uiLang, { weekday: 'short', day: 'numeric', month: 'short' }) }))),
+      h('span', { class: 'muted' }, t('wb_reset', { time: fmtTime(plan.next_reset), left: fmtLeft(plan.next_reset) }))),
     plan.fighters.length ? null : h('p', { class: 'muted' }, t('wb_no_roster')),
     enemies.length ? null : h('p', { class: 'muted' }, t('wb_no_enemies')),
     h('p', { class: 'muted wb-help' }, t(officer ? 'wb_help_officer' : 'wb_help', { max: plan.per_day })),
@@ -589,9 +592,9 @@ function openEnemySheet(e) {
 
 // ---------- hyper battlefield ----------
 const toLocalInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
-// Next Saturday 12:00 UTC+0 as a starting suggestion; the real time shows in-game after signup.
+// Next Saturday 13:00 UTC (14:00 in Paris in winter) as a starting suggestion; shown in each phone's own time.
 function nextSaturday() {
-  const d = new Date(); d.setUTCHours(12, 0, 0, 0);
+  const d = new Date(); d.setUTCHours(13, 0, 0, 0);
   d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || (d < new Date() ? 7 : 0)));
   return d.getTime();
 }

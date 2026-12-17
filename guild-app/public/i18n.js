@@ -75,7 +75,7 @@ const en = {
   bf_side: 'Type', bf_side_attack: 'Target to attack', bf_side_defend: 'Position to hold', bf_note_ph: 'e.g. strong defenders, go 3 at once',
   bf_delete_confirm: 'Delete {name}? The members posted there lose their post.',
   // war plan
-  wb_title: 'Attack plan', wb_day: 'Attacks of {day}', do_attack: 'Attack {name}', attack_done: 'Done',
+  wb_title: 'Attack plan', wb_reset: 'New attacks at {time} (in {left})', do_attack: 'Attack {name}', attack_done: 'Done',
   wb_help_officer: 'Slide your finger from one of our fighters to an enemy to give them that target. {max} attacks a day each. Tap a fighter to see their list.',
   wb_help: 'Your targets are the lines leaving your fighter. Tap another fighter to see theirs.',
   wb_attacks_used: '{n}/{max} attacks', wb_added: '{name}: target added ({left} left today)', wb_done: 'Done', wb_done_n: 'done',
@@ -265,7 +265,7 @@ const fr = {
   bf_side: 'Type', bf_side_attack: 'Cible à attaquer', bf_side_defend: 'Position à tenir', bf_note_ph: 'ex. défense solide, y aller à 3',
   bf_delete_confirm: 'Supprimer {name} ? Les membres postés dessus perdent leur poste.',
   // plan d'attaque
-  wb_title: "Plan d'attaque", wb_day: 'Attaques du {day}', do_attack: 'Attaquer {name}', attack_done: 'Fait',
+  wb_title: "Plan d'attaque", wb_reset: 'Nouvelles attaques à {time} (dans {left})', do_attack: 'Attaquer {name}', attack_done: 'Fait',
   wb_help_officer: "Glisse le doigt d'un de nos chasseurs vers un ennemi pour lui donner cette cible. {max} attaques par jour chacun. Touche un chasseur pour voir sa liste.",
   wb_help: "Tes cibles sont les traits qui partent de ton chasseur. Touche un autre chasseur pour voir les siennes.",
   wb_attacks_used: '{n}/{max} attaques', wb_added: "{name} : cible ajoutée (encore {left} aujourd'hui)", wb_done: 'Fait', wb_done_n: 'faites',

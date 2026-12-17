@@ -149,6 +149,10 @@ async function run() {
 
   // war plan: officers draw fighter -> enemy lines, 8 a day per fighter
   assert.equal(war.plan.per_day, 8);
+  assert.ok(war.plan.next_reset > Date.now() && war.plan.next_reset - Date.now() <= 864e5);
+  assert.equal(new Date(war.plan.next_reset).getUTCHours(), 4); // 8 attacks back at 04:00 UTC (5:00 in Paris)
+  await mem.ok('PATCH', '/api/me', { tz: 'America/Montreal' });
+  await mem.refused(400, 'PATCH', '/api/me', { tz: 'Mars/Olympus' });
   const zinc = war.plan.fighters.find((f) => f.name === 'Zinc80');
   const jvd = war.plan.fighters.find((f) => f.name === 'JVD');
   assert.equal(zinc.user_id, pendingId);

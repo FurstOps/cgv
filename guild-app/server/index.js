@@ -214,6 +214,9 @@ const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin'];
 app.patch('/api/me', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(b.lang, req.user.id);
+  if (typeof b.tz === 'string' && b.tz.length <= 64) {
+    try { new Intl.DateTimeFormat('en', { timeZone: b.tz }); db.prepare('UPDATE users SET tz = ? WHERE id = ?').run(b.tz, req.user.id); } catch { fail(400, 'bad_request'); }
+  }
   if (typeof b.auto_translate === 'boolean') db.prepare('UPDATE users SET auto_translate = ? WHERE id = ?').run(b.auto_translate ? 1 : 0, req.user.id);
   if (b.notify && typeof b.notify === 'object') {
     const clean = {};

@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS war_attacks (
   war_id INTEGER NOT NULL REFERENCES wars(id) ON DELETE CASCADE,
   roster_id INTEGER NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
   enemy_id INTEGER NOT NULL REFERENCES enemies(id) ON DELETE CASCADE,
-  day TEXT NOT NULL,                        -- war day, YYYY-MM-DD in GUILD_TZ, starting at WAR_RESET_HOUR
+  day TEXT NOT NULL,                        -- war day, YYYY-MM-DD in UTC, starting at the 04:00 UTC reset
   status TEXT NOT NULL DEFAULT 'planned',   -- planned | done
   created_by INTEGER NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL
@@ -22,10 +22,10 @@ CREATE TABLE IF NOT EXISTS war_attacks (
 CREATE INDEX IF NOT EXISTS war_attacks_day ON war_attacks (war_id, day);
 `);
 
-const TZ = process.env.GUILD_TZ || 'Europe/Paris';
-// The hour (guild time) at which the game gives back the 8 attacks. Midnight unless set.
-const RESET_HOUR = Math.min(23, Math.max(0, Number(process.env.WAR_RESET_HOUR) || 0));
-export const warDay = (ms = now()) => new Date(ms - RESET_HOUR * 3600e3).toLocaleDateString('en-CA', { timeZone: TZ });
+// The game gives back the 8 attacks at 04:00 UTC (game time; 5:00 in Paris in winter). Each phone shows it in its own time.
+const RESET_HOUR = process.env.WAR_RESET_UTC_HOUR ? Math.min(23, Math.max(0, Number(process.env.WAR_RESET_UTC_HOUR) || 0)) : 4;
+export const warDay = (ms = now()) => new Date(ms - RESET_HOUR * 3600e3).toISOString().slice(0, 10);
+export const nextReset = (ms = now()) => Date.parse(warDay(ms) + 'T00:00:00Z') + (24 + RESET_HOUR) * 3600e3;
 
 export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail, nameKey }) {
   const war = (id) => db.prepare("SELECT * FROM wars WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
@@ -43,7 +43,7 @@ export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail,
       `SELECT a.id, a.roster_id, a.enemy_id, a.status, a.created_at, u.username AS created_by FROM war_attacks a
        JOIN users u ON u.id = a.created_by WHERE a.war_id = ? AND a.day = ? ORDER BY a.id`
     ).all(warId, day);
-    return { day, per_day: ATTACKS_PER_DAY, max_fighters: MAX_FIGHTERS, fighters, attacks };
+    return { day, next_reset: nextReset(), per_day: ATTACKS_PER_DAY, max_fighters: MAX_FIGHTERS, fighters, attacks };
   }
 
   function tellFighter(w, rosterRow, me) {

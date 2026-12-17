@@ -151,6 +151,8 @@ for (const [i, slug] of ['general', 'war', 'builds'].entries()) {
 
 // Migrations for databases created before a column existed.
 const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+// The phone's time zone (IANA name), so notifications give times as the member reads them.
+if (!hasColumn('users', 'tz')) db.exec('ALTER TABLE users ADD COLUMN tz TEXT');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
