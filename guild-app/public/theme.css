@@ -108,3 +108,46 @@ input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: 
 dialog.sheet { background: linear-gradient(#123459, #0b1f3a); border-top: 1px solid #2f8fe0; }
 dialog.sheet h2 { color: var(--cyan); }
 #toast { background: linear-gradient(#4fdcff, #1f8fe0); color: #04223f; }
+
+/* Chat extras: charter, pinned bar, mentions, reactions. Hex-panel look like the game's event cards. */
+.channels { overflow-x: auto; scrollbar-width: none; }
+.channels a { white-space: nowrap; }
+.rules, .pins { flex: none; margin: .5rem 0 0; background: var(--deck); border: 1px solid var(--frame); border-radius: 4px; padding: .35rem .7rem;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
+.rules summary, .pins summary { display: flex; align-items: center; gap: .45rem; cursor: pointer; list-style: none; font: 600 .95rem var(--display); color: var(--cyan); min-height: 30px; }
+.rules summary::-webkit-details-marker, .pins summary::-webkit-details-marker { display: none; }
+.rules summary .glyph, .pins summary .glyph { width: 16px; height: 16px; }
+.rules[open] { border-color: var(--signal); }
+.rules-text { white-space: pre-wrap; margin: .3rem 0 .6rem; font-size: .9rem; }
+.rules textarea { width: 100%; margin: .3rem 0 .5rem; }
+.rules .row { margin-bottom: .35rem; }
+.pins { border-left: 3px solid var(--signal); max-height: 40vh; overflow-y: auto; }
+.pins summary { color: var(--signal); }
+.pin-first { flex: 1; min-width: 0; color: var(--haze); font: 400 .8rem var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pins[open] .pin-first { display: none; }
+.pin { border-top: 1px solid var(--plate); padding: .45rem 0; }
+.pin-head { display: flex; align-items: baseline; gap: .5rem; font-size: .85rem; }
+.pin-head time { color: var(--haze); font-size: .72rem; flex: 1; }
+.pin-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .15rem 0 0; font-size: .9rem; }
+.msg.pinned > .msg-body, .msg.pinned > .msg-head { position: relative; }
+.msg.pinned { box-shadow: inset 2px 0 0 var(--signal); }
+.msg.for-me { background: linear-gradient(90deg, rgba(247, 207, 79, .12), transparent 70%); box-shadow: inset 2px 0 0 var(--signal); border-radius: 2px; }
+.mention { color: var(--cyan); font-weight: 600; }
+.mention.me { color: var(--hangar); background: var(--signal); border-radius: 3px; padding: 0 .2em; }
+.reactions { display: flex; flex-wrap: wrap; gap: .3rem; }
+.reactions:empty { display: none; }
+.reactions .rx { display: inline-flex; align-items: center; gap: .25rem; background: rgba(26, 58, 96, .6); border: 1px solid var(--rivet); border-radius: 12px; padding: .05rem .5rem; font-size: .95rem; cursor: pointer; color: var(--bone); margin-top: .25rem; }
+.reactions .rx b { font: 600 .75rem var(--body); }
+.reactions .rx.on { border-color: var(--cyan); background: rgba(63, 227, 236, .15); box-shadow: 0 0 8px rgba(63, 227, 236, .25); }
+.react-quick { display: flex; gap: .15rem; background: var(--deck); border: 1px solid var(--frame); border-radius: 18px; padding: .15rem .3rem; width: max-content; margin-top: .25rem; }
+.react-quick[hidden] { display: none; }
+.react-quick button { background: none; border: 0; font-size: 1.3rem; padding: .15rem .3rem; border-radius: 50%; cursor: pointer; }
+.react-quick button:hover { background: var(--plate); transform: scale(1.15); }
+.mention-sugg { display: flex; flex-direction: column; background: var(--deck); border: 1px solid var(--frame); border-radius: 4px; margin-bottom: .4rem; overflow: hidden; }
+.mention-sugg[hidden] { display: none; }
+.mention-sugg button { display: flex; align-items: center; gap: .5rem; background: none; border: 0; color: var(--bone); padding: .4rem .6rem; text-align: left; cursor: pointer; font: 600 .9rem var(--body); }
+.mention-sugg button:hover, .mention-sugg button:focus-visible { background: var(--plate); }
+.mention-sugg small { color: var(--haze); font-weight: 400; }
+.mention-sugg .glyph { width: 20px; height: 20px; color: var(--cyan); }
+.read-only { flex: none; display: flex; align-items: center; gap: .5rem; color: var(--haze); border-top: 1px solid var(--rivet); padding: .8rem 0; margin: 0; font-size: .9rem; }
+.read-only .glyph { width: 18px; height: 18px; color: var(--signal); flex: none; }

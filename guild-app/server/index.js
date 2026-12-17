@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { db, now, tx, audit, getSetting, setSetting, UPLOAD_DIR } from './db.js';
+import { db, now, tx, audit, getSetting, setSetting, UPLOAD_DIR, CHANNELS } from './db.js';
 import { notify, vapidPublicKey, activeUserIds, officerIds } from './push.js';
 import { translate, translateEnabled } from './translate.js';
 import { mountBattlefield } from './battlefield.js';
@@ -210,7 +210,7 @@ app.post('/api/logout', auth, (req, res) => {
 app.get('/api/me', auth, (req, res) => {
   res.json({
     user: publicUser(req.user), vapidKey: vapidPublicKey, translate: translateEnabled,
-    channels: db.prepare('SELECT id, slug FROM channels ORDER BY sort').all(),
+    channels: channelsFor(req.user), reactions: REACTIONS,
   });
 });
 
@@ -421,32 +421,61 @@ app.delete('/api/invites/:id', officer, (req, res) => {
 });
 
 // ---------- chat ----------
-const msgSelect = `SELECT m.id, m.channel_id, m.body, m.image, m.created_at, u.id AS user_id, u.username, u.role
+const msgSelect = `SELECT m.id, m.channel_id, m.body, m.image, m.created_at, m.pinned_at, u.id AS user_id, u.username, u.role
                    FROM messages m JOIN users u ON u.id = m.user_id`;
+export const REACTIONS = ['👍', '✅', '❌', '❤️', '😂', '🔥'];
+const chanRule = (slug) => CHANNELS.find((c) => c.slug === slug) || {};
+const canRead = (u, ch) => chanRule(ch.slug).read !== 'officers' || isOfficer(u);
+const canWrite = (u, ch) => canRead(u, ch) && (chanRule(ch.slug).write !== 'officers' || isOfficer(u));
+// Who gets live events for a channel: everyone, or only officers for the officers room.
+const audience = (ch) => (chanRule(ch.slug).read === 'officers' ? officerIds() : undefined);
+const readableChannel = (u, id) => {
+  const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(Number(id)) || fail(404, 'not_found');
+  if (!canRead(u, ch)) fail(403, 'officers_only');
+  return ch;
+};
+const messageOf = (u, id) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ? AND deleted = 0').get(Number(id)) || fail(404, 'not_found');
+  return { m, ch: readableChannel(u, m.channel_id) };
+};
+function withReactions(rows) {
+  if (!rows.length) return rows;
+  const rx = db.prepare(`SELECT r.message_id, r.emoji, r.user_id, u.username FROM reactions r JOIN users u ON u.id = r.user_id
+    WHERE r.message_id IN (${rows.map(() => '?').join(',')}) ORDER BY r.rowid`).all(...rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, reactions: rx.filter((x) => x.message_id === r.id).map(({ emoji, user_id, username }) => ({ emoji, user_id, username })) }));
+}
+const pinsOf = (chId) => db.prepare(`${msgSelect} WHERE m.channel_id = ? AND m.deleted = 0 AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC LIMIT 20`).all(chId);
+export const channelsFor = (u) => db.prepare('SELECT id, slug FROM channels ORDER BY sort').all()
+  .filter((c) => canRead(u, c)).map((c) => ({ ...c, can_write: canWrite(u, c) }));
 
 app.get('/api/channels/:id/messages', active, (req, res) => {
+  const ch = readableChannel(req.user, req.params.id);
   const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
   const rows = db.prepare(`${msgSelect} WHERE m.channel_id = ? AND m.deleted = 0 AND m.id < ? ORDER BY m.id DESC LIMIT 50`)
-    .all(Number(req.params.id), before);
-  res.json({ messages: rows.reverse() });
+    .all(ch.id, before);
+  res.json({ messages: withReactions(rows.reverse()), pins: req.query.before ? undefined : pinsOf(ch.id) });
 });
 
 app.post('/api/channels/:id/messages', active, (req, res) => {
   limit(`msg:${req.user.id}`, 30, 60e3);
-  const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
+  const ch = readableChannel(req.user, req.params.id);
+  if (!canWrite(req.user, ch)) fail(403, 'officers_only');
   const body = str(req.body?.body, 4000);
   const image = typeof req.body?.image === 'string' && /^[a-f0-9]{32}\.(png|jpg|webp)$/.test(req.body.image) ? req.body.image : null;
   if (!body && !image) fail(400, 'empty_message');
   const id = db.prepare('INSERT INTO messages (channel_id, user_id, body, image, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(ch.id, req.user.id, body, image, now()).lastInsertRowid;
-  const msg = db.prepare(`${msgSelect} WHERE m.id = ?`).get(id);
-  broadcast('message', msg);
+  const msg = { ...db.prepare(`${msgSelect} WHERE m.id = ?`).get(id), reactions: [] };
+  broadcast('message', msg, audience(ch));
 
-  // Push: @all (officers only) and @name reach people by "mentions"; the rest only if they asked for every message.
+  // Push: @all (officers only), @officers (anyone) and @name reach people by "mentions";
+  // the rest only if they asked for every message. Announcements reach everyone by "mentions".
   const lower = body.toLowerCase();
-  const others = db.prepare("SELECT id, username FROM users WHERE status = 'active' AND id != ?").all(req.user.id);
-  const everyone = isOfficer(req.user) && /(^|\s)@all\b/.test(lower);
-  const mentioned = others.filter((u) => everyone || lower.includes('@' + u.username.toLowerCase())).map((u) => u.id);
+  const others = db.prepare("SELECT id, username, role FROM users WHERE status = 'active' AND id != ?").all(req.user.id)
+    .filter((u) => canRead(u, ch));
+  const everyone = (isOfficer(req.user) && /(^|\s)@(all|tous)\b/.test(lower)) || ch.slug === 'announcements';
+  const toOfficers = /(^|\s)@(officers|officiers)\b/.test(lower);
+  const mentioned = others.filter((u) => everyone || (toOfficers && isOfficer(u)) || lower.includes('@' + u.username.toLowerCase())).map((u) => u.id);
   const rest = others.map((u) => u.id).filter((uid) => !mentioned.includes(uid));
   const short = Array.from(body); // a push payload is capped at about 4 KB
   const p = { name: req.user.username, channel: ch.slug, text: (short.length > 180 ? short.slice(0, 179).join('') + '…' : body) || '📷' };
@@ -459,16 +488,56 @@ app.post('/api/channels/:id/messages', active, (req, res) => {
 });
 
 app.delete('/api/messages/:id', active, (req, res) => {
-  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
+  const { m, ch } = messageOf(req.user, req.params.id);
   if (m.user_id !== req.user.id && !isOfficer(req.user)) fail(403, 'officers_only');
-  db.prepare('UPDATE messages SET deleted = 1 WHERE id = ?').run(m.id);
-  broadcast('message_deleted', { id: m.id, channel_id: m.channel_id });
+  db.prepare('UPDATE messages SET deleted = 1, pinned_at = NULL WHERE id = ?').run(m.id);
+  if (m.user_id !== req.user.id) {
+    const author = db.prepare('SELECT username FROM users WHERE id = ?').get(m.user_id)?.username || '?';
+    audit(req.user.username, 'message_removed', `${author} #${ch.slug}`);
+  }
+  broadcast('message_deleted', { id: m.id, channel_id: m.channel_id }, audience(ch));
+  if (m.pinned_at) broadcast('pins', { channel_id: ch.id }, audience(ch));
   res.json({ ok: true });
+});
+
+// Quick reactions: one tap toggles, a fixed short set so the thread stays readable.
+app.post('/api/messages/:id/react', active, (req, res) => {
+  limit(`rx:${req.user.id}`, 60, 60e3);
+  const { m, ch } = messageOf(req.user, req.params.id);
+  const emoji = req.body?.emoji;
+  if (!REACTIONS.includes(emoji)) fail(400, 'bad_reaction');
+  const del = db.prepare('DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?').run(m.id, req.user.id, emoji);
+  if (!del.changes) db.prepare('INSERT INTO reactions (message_id, user_id, emoji) VALUES (?, ?, ?)').run(m.id, req.user.id, emoji);
+  const [{ reactions }] = withReactions([{ id: m.id }]);
+  broadcast('reaction', { id: m.id, channel_id: ch.id, reactions }, audience(ch));
+  res.json({ reactions });
+});
+
+// Pinned messages: officers keep the rules and the news of the moment at the top of a channel.
+app.post('/api/messages/:id/pin', active, (req, res) => {
+  if (!isOfficer(req.user)) fail(403, 'officers_only');
+  const { m, ch } = messageOf(req.user, req.params.id);
+  const pin = req.body?.pinned !== false;
+  db.prepare('UPDATE messages SET pinned_at = ? WHERE id = ?').run(pin ? now() : null, m.id);
+  broadcast('pins', { channel_id: ch.id, id: m.id, pinned_at: pin ? now() : null }, audience(ch));
+  res.json({ pins: pinsOf(ch.id) });
+});
+app.get('/api/channels/:id/pins', active, (req, res) => res.json({ pins: pinsOf(readableChannel(req.user, req.params.id).id) }));
+
+// The chat charter, short and editable by officers. Empty means the app's default text.
+app.get('/api/chat-rules', active, (req, res) => res.json({ rules: getSetting('chat_rules') || '', updated_at: Number(getSetting('chat_rules_at')) || 0 }));
+app.put('/api/chat-rules', active, (req, res) => {
+  if (!isOfficer(req.user)) fail(403, 'officers_only');
+  const rules = typeof req.body?.rules === 'string' ? req.body.rules.trim().slice(0, 3000) : fail(400, 'bad_request');
+  setSetting('chat_rules', rules); setSetting('chat_rules_at', String(now()));
+  audit(req.user.username, 'chat_rules');
+  broadcast('chat_rules', {});
+  res.json({ rules, updated_at: Number(getSetting('chat_rules_at')) });
 });
 
 app.post('/api/messages/:id/translate', active, async (req, res) => {
   if (!translateEnabled) fail(503, 'translation_off');
-  const m = db.prepare('SELECT id, body FROM messages WHERE id = ? AND deleted = 0').get(Number(req.params.id)) || fail(404, 'not_found');
+  const { m } = messageOf(req.user, req.params.id);
   const lang = req.user.lang;
   let t = db.prepare('SELECT text, detected FROM translations WHERE message_id = ? AND lang = ?').get(m.id, lang);
   if (!t) {

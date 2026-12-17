@@ -235,8 +235,36 @@ async function run() {
   assert.equal((await mem.ok('GET', '/api/pw')).event, null);
 
   // chat, translation, screenshots
-  const ch = (await mem.ok('GET', '/api/me')).channels;
-  assert.deepEqual(ch.map((x) => x.slug), ['general', 'war', 'builds']);
+  const all = (await mem.ok('GET', '/api/me')).channels;
+  assert.deepEqual(all.map((x) => x.slug), ['general', 'announcements', 'war', 'builds']); // no officers room for members
+  assert.deepEqual(all.map((x) => x.can_write), [true, false, true, true]);
+  const leadCh = (await lead.ok('GET', '/api/me')).channels;
+  assert.deepEqual(leadCh.map((x) => x.slug), ['general', 'announcements', 'war', 'builds', 'officers']);
+  const ch = [all[0], all[2], all[3]];
+  const ann = all[1], offc = leadCh[4];
+  await mem.refused(403, 'POST', `/api/channels/${ann.id}/messages`, { body: 'hi' });
+  await mem.refused(403, 'GET', `/api/channels/${offc.id}/messages`);
+  await mem.refused(403, 'POST', `/api/channels/${offc.id}/messages`, { body: 'hi' });
+  const news = (await lead.ok('POST', `/api/channels/${ann.id}/messages`, { body: 'Bataille samedi 20h @all' })).message;
+  const secret = (await lead.ok('POST', `/api/channels/${offc.id}/messages`, { body: 'Plan secret' })).message;
+  await mem.refused(403, 'POST', `/api/messages/${secret.id}/react`, { emoji: '👍' });
+  // reactions toggle, only from the short list
+  await mem.refused(400, 'POST', `/api/messages/${news.id}/react`, { emoji: '🐍' });
+  assert.equal((await mem.ok('POST', `/api/messages/${news.id}/react`, { emoji: '👍' })).reactions.length, 1);
+  assert.equal((await lead.ok('POST', `/api/messages/${news.id}/react`, { emoji: '👍' })).reactions.length, 2);
+  assert.equal((await mem.ok('POST', `/api/messages/${news.id}/react`, { emoji: '👍' })).reactions.length, 1);
+  // pins: officers only, shown with the channel
+  await mem.refused(403, 'POST', `/api/messages/${news.id}/pin`, {});
+  assert.equal((await lead.ok('POST', `/api/messages/${news.id}/pin`, {})).pins[0].id, news.id);
+  const annMsgs = await mem.ok('GET', `/api/channels/${ann.id}/messages`);
+  assert.equal(annMsgs.pins.length, 1);
+  assert.equal(annMsgs.messages[0].reactions[0].username, 'Trainer');
+  assert.equal((await lead.ok('POST', `/api/messages/${news.id}/pin`, { pinned: false })).pins.length, 0);
+  // charter: everyone reads it, officers edit it
+  assert.equal((await mem.ok('GET', '/api/chat-rules')).rules, '');
+  await mem.refused(403, 'PUT', '/api/chat-rules', { rules: 'x' });
+  await lead.ok('PUT', '/api/chat-rules', { rules: 'Respect.' });
+  assert.equal((await mem.ok('GET', '/api/chat-rules')).rules, 'Respect.');
   await mem.refused(400, 'POST', `/api/channels/${ch[2].id}/messages`, { body: '   ' });
   const { message } = await mem.ok('POST', `/api/channels/${ch[2].id}/messages`, { body: 'Which wingman for @Trainer build?' });
   await lead.ok('PATCH', '/api/me', { lang: 'fr' });

@@ -100,7 +100,7 @@ function routeSub(tab, sub) {
 }
 async function loadMe() {
   const d = await api('GET', '/api/me');
-  Object.assign(state, { me: d.user, vapidKey: d.vapidKey, translate: d.translate, channels: d.channels });
+  Object.assign(state, { me: d.user, vapidKey: d.vapidKey, translate: d.translate, channels: d.channels, reactions: d.reactions || [] });
   setLang(state.me.lang);
 }
 window.addEventListener('hashchange', () => {
@@ -229,6 +229,9 @@ function connectEvents() {
   events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
   events.addEventListener('message', (e) => onMessage(JSON.parse(e.data)));
   events.addEventListener('message_deleted', (e) => document.querySelector(`[data-msg="${JSON.parse(e.data).id}"]`)?.remove());
+  events.addEventListener('reaction', (e) => { const d = JSON.parse(e.data); document.querySelector(`[data-msg="${d.id}"]`)?.setReactions?.(d.reactions); });
+  events.addEventListener('pins', (e) => { if (state.tab === 'chat' && JSON.parse(e.data).channel_id === chan().id) refreshPins?.(); });
+  events.addEventListener('chat_rules', () => { if (state.tab === 'chat') renderTab(); });
   // If the stream drops for good (removed from the guild, session ended), fall back to the sign-in screen.
   events.onerror = async () => { try { await api('GET', '/api/me'); } catch { /* handled by api() */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me?.status === 'active') renderTab(); });
@@ -913,7 +916,7 @@ function catalogView(members) {
 const MSG_MAX = 4000;
 // Long messages are folded after a few lines so one wall of text doesn't push the whole chat away.
 function msgBody(text) {
-  const p = h('p', { class: 'msg-body' }, text);
+  const p = richText(text, 'msg-body');
   if (text.length < 500 && text.split('\n').length <= 8) return p;
   p.classList.add('folded');
   const more = h('button', { class: 'link more', type: 'button', onclick: () => {
@@ -948,14 +951,68 @@ function emojiPicker(onPick) {
   fill(recent().length ? 'recent' : 'smileys');
   return h('div', { class: 'emoji-panel', hidden: true }, tabs, grid);
 }
-let $messages, oldestId;
+let $messages, $pins, oldestId, refreshPins;
+const CH_ICON = { announcements: 'megaphone', war: 'sword', builds: 'star', officers: 'shield' };
+const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// Pinned messages sit in a folding bar above the thread.
+function renderPins(pins) {
+  const ch = chan();
+  refreshPins = async () => renderPins((await api('GET', `/api/channels/${ch.id}/pins`)).pins);
+  for (const el of $messages.querySelectorAll('.msg')) {
+    const on = pins.some((p) => String(p.id) === el.dataset.msg);
+    el.classList.toggle('pinned', on);
+    const btn = el.querySelector('.pin-btn'); if (btn) btn.textContent = t(on ? 'unpin' : 'pin');
+  }
+  if (!pins.length) { $pins.replaceChildren(); $pins.hidden = true; return; }
+  $pins.hidden = false;
+  const open = $pins.open;
+  $pins.replaceChildren(
+    h('summary', {}, glyph('pin'), t('pinned_n', { n: pins.length }), h('span', { class: 'pin-first' }, pins[0].body ? Array.from(pins[0].body).slice(0, 80).join('') : '📷')),
+    ...pins.map((p) => h('div', { class: 'pin' },
+      h('div', { class: 'pin-head' }, h('b', { class: `role-${p.role}` }, p.username), h('time', {}, fmtDate(p.created_at)),
+        isOfficer() && h('button', { class: 'link', onclick: act(async () => renderPins((await api('POST', `/api/messages/${p.id}/pin`, { pinned: false })).pins)) }, t('unpin'))),
+      p.body && richText(p.body, 'pin-body'),
+      p.image && h('img', { class: 'msg-img', src: `/uploads/${p.image}`, alt: '', loading: 'lazy' }))));
+  $pins.open = open;
+}
+// The chat charter: open until the member has read the current version, editable by officers.
+function rulesCard({ rules, updated_at }) {
+  const text = rules || t('chat_rules_default');
+  const seen = Number(localStorage.chatRulesSeen || 0) >= (updated_at || 1);
+  const body = h('div', { class: 'rules-body' }, richText(text, 'rules-text'));
+  const card = h('details', { class: 'rules', open: !seen },
+    h('summary', {}, glyph('flag'), t('chat_rules')), body,
+    h('div', { class: 'row' },
+      !seen && h('button', { class: 'btn primary', onclick: () => { localStorage.chatRulesSeen = String(updated_at || 1); card.open = false; card.querySelector('.btn.primary')?.remove(); } }, t('rules_read')),
+      isOfficer() && h('button', { class: 'btn quiet', onclick: () => {
+        const ta = h('textarea', { rows: 8, maxLength: 3000, value: text });
+        body.replaceChildren(ta, h('div', { class: 'row' },
+          h('button', { class: 'btn primary', onclick: act(async () => { const r = await api('PUT', '/api/chat-rules', { rules: ta.value }); localStorage.chatRulesSeen = String(r.updated_at); renderTab(); }) }, t('save')),
+          h('button', { class: 'btn quiet', onclick: () => renderTab() }, t('cancel'))));
+      } }, t('edit'))));
+  return card;
+}
+// Message text with @mentions picked out; a mention of me is highlighted.
+function richText(text, cls) {
+  const me = fold(state.me.username);
+  const parts = text.split(/(@[\p{L}\p{N}_.-]+)/u);
+  return h('p', { class: cls }, parts.map((part, i) => {
+    if (i % 2 === 0) return part;
+    const n = fold(part.slice(1));
+    const mine = n === me || n === 'all' || n === 'tous' || ((n === 'officers' || n === 'officiers') && isOfficer());
+    return h('span', { class: `mention${mine ? ' me' : ''}` }, part);
+  }));
+}
+const mentionsMe = (body) => { const b = fold(body || ''); return b.includes('@' + fold(state.me.username)) || /(^|\s)@(all|tous)\b/.test(b) || (isOfficer() && /(^|\s)@(officers|officiers)\b/.test(b)); };
 const chan = () => state.channels.find((c) => c.slug === state.channel) || state.channels[0];
 async function viewChat() {
   const ch = chan();
-  const { messages } = await api('GET', `/api/channels/${ch.id}/messages`);
+  const [{ messages, pins }, rules] = await Promise.all([
+    api('GET', `/api/channels/${ch.id}/messages`), api('GET', '/api/chat-rules'), state.members.length ? null : loadMembers()]);
   if (state.tab !== 'chat') return;
   oldestId = messages[0]?.id;
   $messages = h('div', { class: 'messages' });
+  $pins = h('details', { class: 'pins', hidden: true });
   const draftKey = `draft:${ch.slug}`;
   const input = h('textarea', { rows: 2, maxLength: MSG_MAX, placeholder: t('message_ph', { name: t(`ch_${ch.slug}`) }), 'aria-label': t('message_ph', { name: t(`ch_${ch.slug}`) }) });
   input.value = localStorage[draftKey] || '';
@@ -984,7 +1041,23 @@ async function viewChat() {
     if (e.key !== 'Enter' || e.isComposing) return;
     if (e.ctrlKey || e.metaKey || (!e.shiftKey && !matchMedia('(pointer: coarse)').matches)) send(e);
   });
-  input.addEventListener('input', () => { grow(); if (input.value) localStorage[draftKey] = input.value; else delete localStorage[draftKey]; });
+  input.addEventListener('input', () => { grow(); suggest(); if (input.value) localStorage[draftKey] = input.value; else delete localStorage[draftKey]; });
+  // @mention suggestions: type @ and the first letters of a name.
+  const sugg = h('div', { class: 'mention-sugg', hidden: true });
+  const suggest = () => {
+    const m = /(^|\s)@([\p{L}\p{N}_.-]*)$/u.exec(input.value.slice(0, input.selectionStart));
+    if (!m) { sugg.hidden = true; return; }
+    const q = fold(m[2]);
+    const names = [...(isOfficer() ? ['all'] : []), 'officers', ...state.members.filter((u) => u.status === 'active' && u.id !== state.me.id).map((u) => u.username)]
+      .filter((n) => fold(n).startsWith(q)).slice(0, 6);
+    sugg.hidden = !names.length;
+    sugg.replaceChildren(...names.map((n) => h('button', { type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => {
+      const end = input.selectionStart, start = end - m[2].length;
+      input.value = input.value.slice(0, start) + n + ' ' + input.value.slice(end);
+      input.selectionStart = input.selectionEnd = start + n.length + 1;
+      sugg.hidden = true; input.focus(); input.dispatchEvent(new Event('input'));
+    } }, n === 'all' || n === 'officers' ? [glyph(n === 'all' ? 'users' : 'shield'), '@' + n, h('small', {}, t(`mention_${n}`))] : [avatar(n, { size: 's' }), '@' + n])));
+  };
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: () => {
     pendingImage = file.files[0] || null;
     preview.replaceChildren(pendingImage ? h('img', { src: URL.createObjectURL(pendingImage), alt: '' }) : '',
@@ -998,7 +1071,7 @@ async function viewChat() {
     if (!matchMedia('(pointer: coarse)').matches) input.focus();
   });
   const iconBtn = (label, glyph, onclick) => h('button', { class: 'btn quiet icon-btn', type: 'button', title: label, 'aria-label': label, onclick }, glyph);
-  composer.append(preview, picker,
+  composer.append(preview, picker, sugg,
     h('div', { class: 'row' },
       h('div', { class: 'tools' },
         iconBtn(t('add_image'), '+', () => file.click()), file,
@@ -1010,10 +1083,14 @@ async function viewChat() {
 
   show(
     h('div', { class: 'channels', role: 'tablist' }, state.channels.map((c) =>
-      h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, glyph({ war: 'sword', builds: 'star' }[c.slug] || 'hash'), t(`ch_${c.slug}`)))),
+      h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, glyph(CH_ICON[c.slug] || 'hash'), t(`ch_${c.slug}`)))),
+    rulesCard(rules),
+    $pins,
     $messages,
-    composer,
+    ch.can_write ? composer : h('p', { class: 'read-only' }, glyph('megaphone'), t(ch.slug === 'announcements' ? 'announce_only' : 'officers_only_write')),
   );
+  renderPins(pins);
+  document.querySelector('.channels a.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   requestAnimationFrame(grow);
   if (messages.length === 50) $messages.append(h('button', { class: 'link older', onclick: act(loadOlder) }, t('older')));
   if (!messages.length) $messages.append(h('p', { class: 'empty' }, t('no_messages'), ' ', t('mention_tip')));
@@ -1037,21 +1114,40 @@ function messageEl(m, prev) {
   const mine = m.user_id === state.me.id;
   const grouped = prev && prev.user_id === m.user_id && m.created_at - prev.created_at < 300000;
   const tr = h('p', { class: 'translation', hidden: true });
-  const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}`, 'data-msg': m.id },
+  const rx = h('div', { class: 'reactions' });
+  const quick = h('div', { class: 'react-quick', hidden: true }, state.reactions.map((e) =>
+    h('button', { type: 'button', onclick: act(async () => { quick.hidden = true; el.setReactions((await api('POST', `/api/messages/${m.id}/react`, { emoji: e })).reactions); }) }, e)));
+  const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}${m.pinned_at ? ' pinned' : ''}${!mine && mentionsMe(m.body) ? ' for-me' : ''}`, 'data-msg': m.id },
     prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
     !grouped && avatar(m.username, { role: m.role, size: 'm' }),
     !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
     m.body && msgBody(m.body),
     m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
     tr,
+    rx, quick,
     h('div', { class: 'msg-actions' },
+      h('button', { class: 'link', title: t('react'), onclick: () => { quick.hidden = !quick.hidden; } }, '☺+'),
       state.translate && m.body && !mine && h('button', { class: 'link', onclick: act(async (e) => {
         if (!tr.hidden) { tr.hidden = true; e.target.textContent = t('translate'); return; }
         const r = await api('POST', `/api/messages/${m.id}/translate`);
         tr.textContent = r.text; tr.hidden = false; e.target.textContent = t('hide_translation');
       }) }, t('translate')),
-      (mine || isOfficer()) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t('delete_message'))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
+      isOfficer() && h('button', { class: 'link pin-btn', onclick: act(async () => {
+        const pinned = el.classList.contains('pinned');
+        renderPins((await api('POST', `/api/messages/${m.id}/pin`, { pinned: !pinned })).pins);
+      }) }, t(m.pinned_at ? 'unpin' : 'pin')),
+      (mine || isOfficer()) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t(mine ? 'delete_message' : 'remove_message', { name: m.username }))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
   );
+  // Reactions grouped by emoji, mine highlighted, names on hover.
+  el.setReactions = (list) => {
+    const by = new Map();
+    for (const r of list) by.set(r.emoji, [...(by.get(r.emoji) || []), r]);
+    rx.replaceChildren(...[...by].map(([e, rs]) => h('button', {
+      type: 'button', class: `rx${rs.some((r) => r.user_id === state.me.id) ? ' on' : ''}`, title: rs.map((r) => r.username).join(', '),
+      onclick: act(async () => el.setReactions((await api('POST', `/api/messages/${m.id}/react`, { emoji: e })).reactions)),
+    }, e, h('b', {}, String(rs.length)))));
+  };
+  el.setReactions(m.reactions || []);
   if (state.translate && state.me.auto_translate && m.body && !mine) {
     api('POST', `/api/messages/${m.id}/translate`).then((r) => { if (!r.same) { tr.textContent = r.text; tr.hidden = false; } }).catch(() => {});
   }

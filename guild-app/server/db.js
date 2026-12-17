@@ -145,12 +145,27 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 `);
 
-for (const [i, slug] of ['general', 'war', 'builds'].entries()) {
-  db.prepare('INSERT OR IGNORE INTO channels (slug, sort) VALUES (?, ?)').run(slug, i);
+// Channels and who may use them: announcements are written by officers only, the officers room is hidden from members.
+export const CHANNELS = [
+  { slug: 'general' },
+  { slug: 'announcements', write: 'officers' },
+  { slug: 'war' },
+  { slug: 'builds' },
+  { slug: 'officers', read: 'officers', write: 'officers' },
+];
+for (const [i, { slug }] of CHANNELS.entries()) {
+  db.prepare('INSERT INTO channels (slug, sort) VALUES (?, ?) ON CONFLICT(slug) DO UPDATE SET sort = excluded.sort').run(slug, i);
 }
+db.exec(`CREATE TABLE IF NOT EXISTS reactions (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  emoji TEXT NOT NULL,
+  PRIMARY KEY (message_id, user_id, emoji)
+)`);
 
 // Migrations for databases created before a column existed.
 const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+if (!hasColumn('messages', 'pinned_at')) db.exec('ALTER TABLE messages ADD COLUMN pinned_at INTEGER');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
