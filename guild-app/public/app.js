@@ -446,11 +446,12 @@ async function viewBattle() {
 
   show(
     h('header', { class: 'war-head' },
-      b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) })) : null,
+      b.starts_at ? h('p', { class: 'muted' }, t('bf_starts', { when: fmtDate(b.starts_at) }), b.remind_min ? ' · ' + t('bf_remind_info', { n: b.remind_min }) : '') : null,
       h('h1', {}, b.title)),
     alerts.length ? h('section', { class: 'todo alarm' }, alerts.map((o) =>
       h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t('bf_alert_banner', { name: o.name, n: o.members.length })),
         o.id !== b.my_post && h('button', { class: 'btn primary', onclick: post(o) }, t('bf_go_defend'))))) : null,
+    rsvpSection(b, officer),
     h('section', { class: 'todo' }, h('h2', {}, t('bf_my_post')),
       mine
         ? h('div', { class: 'todo-item ready' }, h('span', { class: 'grow' }, t(mine.side === 'attack' ? 'bf_you_attack' : 'bf_you_defend', { name: mine.name })),
@@ -473,21 +474,44 @@ async function viewBattle() {
     officer && h('div', { class: 'officer-tools' },
       h('button', { class: 'btn wide', onclick: () => openAddObjectives(b, 'attack') }, t('bf_add_targets')),
       h('button', { class: 'btn wide', onclick: () => openAddObjectives(b, 'defend') }, t('bf_add_hold')),
-      h('button', { class: 'btn quiet wide', onclick: () => sheet(t('bf_new'), (close) => openBattleForm(close, true)) }, t('bf_next')),
+      h('button', { class: 'btn quiet wide', onclick: () => sheet(t('bf_edit_time'), (close) => openBattleForm(close, b)) }, t('bf_edit_time')),
+      h('button', { class: 'btn quiet wide', onclick: () => sheet(t('bf_new'), (close) => openBattleForm(close)) }, t('bf_next')),
       h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('bf_end_confirm'))) await api('POST', `/api/bf/${b.id}/end`); }) }, t('bf_end'))),
   );
 }
-function openBattleForm(close, hasPrev = false) {
+const REMIND = [0, 10, 15, 30, 60, 120];
+function openBattleForm(close, b) {
   return h('form', { class: close ? '' : 'card', onsubmit: act(async (e) => {
     const f = new FormData(e.target);
     const when = f.get('starts_at') ? new Date(f.get('starts_at')).getTime() : null;
-    await api('POST', '/api/bf', { title: f.get('title'), starts_at: when, keep_objectives: f.get('keep') === 'on' });
+    const body = { title: f.get('title'), starts_at: when, remind_min: Number(f.get('remind')) };
+    if (b) await api('PATCH', `/api/bf/${b.id}`, body); else await api('POST', '/api/bf', body);
     close?.();
   }) },
-    field(t('title'), h('input', { name: 'title', required: true, maxLength: 60, value: t('bf_default_title') })),
-    field(t('when'), h('input', { name: 'starts_at', type: 'datetime-local', value: toLocalInput(nextSaturday()) }), t('bf_when_hint')),
-    hasPrev && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'keep', checked: true }), h('span', {}, t('bf_keep'))),
-    h('button', { class: 'btn primary wide', type: 'submit' }, t('bf_open')));
+    field(t('title'), h('input', { name: 'title', required: true, maxLength: 60, value: b ? b.title : t('bf_default_title') })),
+    field(t('when'), h('input', { name: 'starts_at', type: 'datetime-local', required: true, value: toLocalInput(b?.starts_at || nextSaturday()) }), t('bf_when_hint')),
+    h('div', { class: 'field' }, h('span', {}, t('bf_remind')),
+      chips('remind', REMIND.map((n) => [n, n ? t('bf_remind_n', { n }) : t('bf_remind_off')]), b ? b.remind_min : 30)),
+    h('button', { class: 'btn primary wide', type: 'submit' }, b ? t('save') : t('bf_open')));
+}
+function rsvpSection(b, officer) {
+  const r = b.rsvp;
+  const answer = (a) => act(() => api('POST', `/api/bf/${b.id}/rsvp`, { answer: r.mine === a ? null : a }));
+  const names = (list) => list.length ? list.map((m) => m.username).join(', ') : '–';
+  return h('section', { class: `card rsvp${r.mine ? '' : ' attention'}` },
+    h('h2', {}, t('bf_rsvp_q')),
+    h('div', { class: 'row' },
+      h('button', { class: `btn grow${r.mine === 'yes' ? ' primary' : ''}`, 'aria-pressed': r.mine === 'yes', onclick: answer('yes') }, t('bf_yes')),
+      h('button', { class: `btn grow${r.mine === 'no' ? ' primary' : ''}`, 'aria-pressed': r.mine === 'no', onclick: answer('no') }, t('bf_no'))),
+    h('p', { class: 'rsvp-count' }, t('bf_rsvp_count', { yes: r.yes.length, no: r.no.length, none: r.none.length })),
+    h('details', {}, h('summary', {}, t('bf_rsvp_who')),
+      h('p', {}, h('b', {}, t('bf_yes_list') + ' '), names(r.yes)),
+      h('p', {}, h('b', {}, t('bf_no_list') + ' '), names(r.no)),
+      h('p', { class: 'muted' }, h('b', {}, t('bf_none_list') + ' '), names(r.none))),
+    officer && r.none.length ? h('button', { class: 'btn wide', onclick: act(async () => {
+      const { count } = await api('POST', `/api/bf/${b.id}/nudge`);
+      toast(t('bf_nudged', { n: count }));
+    }) }, t('bf_nudge', { n: r.none.length })) : null);
 }
 function openBattleBrief(b) {
   sheet(t('edit_brief'), (close) => h('form', { onsubmit: act(async (e) => { await api('PATCH', `/api/bf/${b.id}`, { brief: new FormData(e.target).get('brief') }); close(); }) },

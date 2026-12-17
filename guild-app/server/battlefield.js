@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS objectives (
   alert_at INTEGER,                         -- last "under attack" alarm
   alert_by INTEGER REFERENCES users(id)
 );
+CREATE TABLE IF NOT EXISTS bf_rsvp (
+  battle_id INTEGER NOT NULL REFERENCES battles(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  answer TEXT NOT NULL,                     -- yes | no
+  at INTEGER NOT NULL,
+  PRIMARY KEY (battle_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS bf_posts (
   battle_id INTEGER NOT NULL REFERENCES battles(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -31,9 +38,14 @@ CREATE TABLE IF NOT EXISTS bf_posts (
   PRIMARY KEY (battle_id, user_id)
 );
 `);
+// Columns added after the first release.
+const cols = db.prepare('PRAGMA table_info(battles)').all().map((c) => c.name);
+if (!cols.includes('remind_min')) db.exec('ALTER TABLE battles ADD COLUMN remind_min INTEGER NOT NULL DEFAULT 30');
+if (!cols.includes('reminded_at')) db.exec('ALTER TABLE battles ADD COLUMN reminded_at INTEGER');
 
 export const ALERT_MS = 3 * 60e3;    // an alarm shows as live for 3 minutes
-const ALERT_COOLDOWN = 45e3;          // one push per position every 45 s, however many people tap
+const ALERT_COOLDOWN = 45e3;
+export const REMIND_CHOICES = [0, 10, 15, 30, 60, 120]; // minutes before the start; 0 = no reminder          // one push per position every 45 s, however many people tap
 
 export function mountBattlefield(app, { active, officer, isOfficer, broadcast, str, fail }) {
   const activeBattle = () => db.prepare("SELECT * FROM battles WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
@@ -48,6 +60,9 @@ export function mountBattlefield(app, { active, officer, isOfficer, broadcast, s
   ).all(objId).map((r) => r.user_id);
   const isActiveUser = (id) => !!db.prepare("SELECT 1 FROM users WHERE id = ? AND status = 'active'").get(id);
   const url = '/#battle';
+  const unanswered = (battleId) => db.prepare(
+    "SELECT id FROM users WHERE status = 'active' AND id NOT IN (SELECT user_id FROM bf_rsvp WHERE battle_id = ?)"
+  ).all(battleId).map((r) => r.id);
 
   app.get('/api/bf', active, (req, res) => {
     const b = activeBattle();
@@ -63,39 +78,72 @@ export function mountBattlefield(app, { active, officer, isOfficer, broadcast, s
       o.alert_live = !!(o.alert_at && t - o.alert_at < ALERT_MS);
       o.alert_by_name = o.alert_by ? db.prepare('SELECT username FROM users WHERE id = ?').get(o.alert_by)?.username : null;
     }
-    const placed = new Set(posts.map((p) => p.user_id));
-    const free = db.prepare("SELECT id, username FROM users WHERE status = 'active' ORDER BY username").all().filter((u) => !placed.has(u.id));
-    res.json({ battle: { ...b, objectives, free, my_post: posts.find((p) => p.user_id === req.user.id)?.objective_id ?? null } });
+    const answers = db.prepare(
+      `SELECT r.user_id AS id, r.answer, u.username FROM bf_rsvp r JOIN users u ON u.id = r.user_id
+       WHERE r.battle_id = ? AND u.status = 'active' ORDER BY u.username`
+    ).all(b.id);
+    const answered = new Set(answers.map((a) => a.id));
+    // Members still to place: not posted yet, and not out for this battle.
+    const skip = new Set([...posts.map((p) => p.user_id), ...answers.filter((a) => a.answer === 'no').map((a) => a.id)]);
+    const free = db.prepare("SELECT id, username FROM users WHERE status = 'active' ORDER BY username").all().filter((u) => !skip.has(u.id));
+    const rsvp = {
+      yes: answers.filter((a) => a.answer === 'yes').map(({ id, username }) => ({ id, username })),
+      no: answers.filter((a) => a.answer === 'no').map(({ id, username }) => ({ id, username })),
+      none: db.prepare("SELECT id, username FROM users WHERE status = 'active' ORDER BY username").all().filter((u) => !answered.has(u.id)),
+      mine: answers.find((a) => a.id === req.user.id)?.answer ?? null,
+    };
+    res.json({ battle: { ...b, objectives, free, rsvp, my_post: posts.find((p) => p.user_id === req.user.id)?.objective_id ?? null } });
   });
 
   app.post('/api/bf', officer, (req, res) => {
     const title = str(req.body?.title, 60) || fail(400, 'name_too_short');
     const startsAt = Number(req.body?.starts_at) || null;
-    let copy = [];
+    const remind = REMIND_CHOICES.includes(Number(req.body?.remind_min)) ? Number(req.body.remind_min) : 30;
+    // The in-game map is reset for every match: each battle starts from an empty board.
     tx(() => {
-      const prev = activeBattle();
-      // Positions usually repeat from one Saturday to the next: keep the list, drop the posts.
-      if (prev && req.body?.keep_objectives) copy = db.prepare('SELECT name, side, note FROM objectives WHERE battle_id = ? ORDER BY id').all(prev.id);
       db.prepare("UPDATE battles SET status = 'ended' WHERE status = 'active'").run();
-      const id = db.prepare('INSERT INTO battles (title, starts_at, brief, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(title, startsAt, prev && req.body?.keep_objectives ? prev.brief : '', req.user.id, now()).lastInsertRowid;
-      const ins = db.prepare('INSERT INTO objectives (battle_id, name, side, note) VALUES (?, ?, ?, ?)');
-      for (const o of copy) ins.run(id, o.name, o.side, o.note);
+      db.prepare('INSERT INTO battles (title, starts_at, remind_min, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(title, startsAt, remind, req.user.id, now());
     });
     broadcast('bf');
-    notify(activeUserIds(req.user.id), 'war', 'bf_start', { title }, { url, tag: 'bf' });
+    notify(activeUserIds(req.user.id), 'war', 'bf_start', { title, when: startsAt }, { url, tag: 'bf' });
+    battlefieldTick(); // opened at the last minute: remind straight away
     res.json({ ok: true });
+  });
+
+  // "Are you in?" One answer per member and battle, changeable until the end.
+  app.post('/api/bf/:id/rsvp', active, (req, res) => {
+    const b = battleById(req.params.id);
+    const answer = req.body?.answer;
+    if (answer === null) db.prepare('DELETE FROM bf_rsvp WHERE battle_id = ? AND user_id = ?').run(b.id, req.user.id);
+    else if (answer === 'yes' || answer === 'no') {
+      db.prepare('INSERT INTO bf_rsvp (battle_id, user_id, answer, at) VALUES (?, ?, ?, ?) ON CONFLICT(battle_id, user_id) DO UPDATE SET answer = excluded.answer, at = excluded.at')
+        .run(b.id, req.user.id, answer, now());
+      if (answer === 'no') db.prepare('DELETE FROM bf_posts WHERE battle_id = ? AND user_id = ?').run(b.id, req.user.id);
+    } else fail(400, 'bad_request');
+    broadcast('bf');
+    res.json({ ok: true });
+  });
+
+  // Officers nudge the members who have not answered yet.
+  app.post('/api/bf/:id/nudge', officer, (req, res) => {
+    const b = battleById(req.params.id);
+    const ids = unanswered(b.id).filter((id) => id !== req.user.id);
+    notify(ids, 'war', 'bf_nudge', { title: b.title, name: req.user.username, when: b.starts_at }, { urgent: true, url, tag: 'bf-rsvp' });
+    res.json({ ok: true, count: ids.length });
   });
 
   app.patch('/api/bf/:id', officer, (req, res) => {
     const b = battleById(req.params.id);
     if (typeof req.body?.title === 'string' && str(req.body.title, 60)) db.prepare('UPDATE battles SET title = ? WHERE id = ?').run(str(req.body.title, 60), b.id);
-    if ('starts_at' in (req.body || {})) db.prepare('UPDATE battles SET starts_at = ? WHERE id = ?').run(Number(req.body.starts_at) || null, b.id);
+    if ('starts_at' in (req.body || {})) db.prepare('UPDATE battles SET starts_at = ?, reminded_at = NULL WHERE id = ?').run(Number(req.body.starts_at) || null, b.id);
+    if (REMIND_CHOICES.includes(Number(req.body?.remind_min))) db.prepare('UPDATE battles SET remind_min = ?, reminded_at = NULL WHERE id = ?').run(Number(req.body.remind_min), b.id);
     if (typeof req.body?.brief === 'string') {
       const brief = req.body.brief.trim().slice(0, 4000);
       db.prepare('UPDATE battles SET brief = ? WHERE id = ?').run(brief, b.id);
       if (brief && brief !== b.brief) notify(activeUserIds(req.user.id), 'war', 'bf_brief', { name: req.user.username }, { url, tag: 'bf-brief' });
     }
+    battlefieldTick();
     broadcast('bf');
     res.json({ ok: true });
   });
@@ -179,7 +227,10 @@ export function mountBattlefield(app, { active, officer, isOfficer, broadcast, s
     const fresh = !o.alert_at || t - o.alert_at >= ALERT_COOLDOWN;
     db.prepare('UPDATE objectives SET alert_at = ?, alert_by = ? WHERE id = ?').run(t, req.user.id, o.id);
     if (fresh) {
-      const placed = new Set(db.prepare('SELECT user_id FROM bf_posts WHERE battle_id = ?').all(o.battle_id).map((r) => r.user_id));
+      const placed = new Set([
+        ...db.prepare('SELECT user_id FROM bf_posts WHERE battle_id = ?').all(o.battle_id).map((r) => r.user_id),
+        ...db.prepare("SELECT user_id FROM bf_rsvp WHERE battle_id = ? AND answer = 'no'").all(o.battle_id).map((r) => r.user_id),
+      ]);
       const to = new Set([...postedOn(o.id), ...officerIds(), ...activeUserIds().filter((id) => !placed.has(id))]);
       to.delete(req.user.id);
       const note = str(req.body?.note, 80);
@@ -195,3 +246,20 @@ export function mountBattlefield(app, { active, officer, isOfficer, broadcast, s
     res.json({ ok: true });
   });
 }
+
+// Reminder before the start: every member who has not said "no" (those who said yes, and those who have not answered).
+export function battlefieldTick() {
+  const t = now();
+  const due = db.prepare(
+    `SELECT * FROM battles WHERE status = 'active' AND starts_at IS NOT NULL AND remind_min > 0 AND reminded_at IS NULL
+     AND starts_at - remind_min * 60000 <= ? AND starts_at > ?`
+  ).all(t, t - 10 * 60e3);
+  for (const b of due) {
+    db.prepare('UPDATE battles SET reminded_at = ? WHERE id = ?').run(t, b.id);
+    const no = new Set(db.prepare("SELECT user_id FROM bf_rsvp WHERE battle_id = ? AND answer = 'no'").all(b.id).map((r) => r.user_id));
+    const yes = db.prepare("SELECT COUNT(*) AS n FROM bf_rsvp r JOIN users u ON u.id = r.user_id WHERE r.battle_id = ? AND r.answer = 'yes' AND u.status = 'active'").get(b.id).n;
+    const mins = Math.max(1, Math.round((b.starts_at - t) / 60e3));
+    notify(activeUserIds().filter((id) => !no.has(id)), 'war', 'bf_soon', { title: b.title, mins, yes }, { urgent: true, url: '/#battle', tag: 'bf-soon', ttl: 1800 });
+  }
+}
+setInterval(battlefieldTick, 15000).unref();
