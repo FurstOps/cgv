@@ -21,9 +21,11 @@ CREATE TABLE IF NOT EXISTS setups (
   PRIMARY KEY (user_id, slot)
 );
 `);
+// The whole formation as the game shows it (see cleanData). The text columns above are kept in sync from it,
+// for older clients and for counting who uses what.
+if (!db.prepare('PRAGMA table_info(setups)').all().some((c) => c.name === 'data')) db.exec("ALTER TABLE setups ADD COLUMN data TEXT NOT NULL DEFAULT '{}'");
 
 export const SLOTS = 3;
-const FIELDS = ['name', 'power', 'equipment', 'fighter', 'skin', 'pilot', 'drone', 'sentinel', 'mecha', 'note'];
 
 // Fred's (XFRESS) three formations from his screenshots of 17/12/2026, given to his account once it exists.
 const EQUIP = 'Set Conquérant 5/5 (345 / 345 / 345 / 315), gems 12/12';
@@ -35,7 +37,50 @@ const SEED = {
   ],
 };
 
+// Formation panel data, like the game's Formation screen: fighter block (4 gear levels, Ultimate, gems,
+// 3 drones, engine) and Base block (pilot, module, sentinel, 3 mecha souls), plus the attributes listed under it.
+export const GEAR = ['main', 'aux', 'missile', 'armor'];
+export const STATS = ['hp', 'main_atk', 'aux_atk', 'missile_atk', 'phys_def', 'energy_def', 'phys_pen', 'energy_pen'];
+const ENGINE_SEED = { name: 'Moteur de réfraction prismatique', rank: 14, level: 75 };
+const XF = {
+  fighter: 'Conquérant', skin: 'Corgi', set: 'Conquérant', set_count: 5, gear: { main: 345, aux: 345, missile: 345, armor: 315 }, gems: 12,
+  drones: [{ name: 'Sagittaire', level: 130 }, { name: 'Fourneau', level: 129 }, { name: 'Lyre', level: 131 }], engine: ENGINE_SEED, pilot: 'Héphaïstos',
+};
+const XF_DEF = { phys_def: 2585, energy_def: 2520, phys_pen: 2810, energy_pen: 2727 };
+// Fred's formations as on his screenshots of 17/12/2026. Formation 3's mecha souls were not on them.
+const SEED_DATA = {
+  xfress: {
+    1: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: '', level: 0 }],
+      stats: { hp: 1032672, main_atk: 277012, aux_atk: 331898, missile_atk: 323893, ...XF_DEF } },
+    2: { ...XF, ultimate: 0, sentinel: { name: 'Bombardier', level: 118 }, mecha: [{ name: 'Esprit Aqueux', level: 11 }, { name: 'Dragon Frénétique', level: 15 }, { name: '', level: 0 }],
+      stats: { hp: 1038400, main_atk: 278585, aux_atk: 332271, missile_atk: 322553, ...XF_DEF } },
+    3: { ...XF, ultimate: 360, sentinel: { name: 'Plume Rapide', level: 96 }, mecha: [{ name: '', level: 11 }, { name: '', level: 0 }, { name: '', level: 0 }],
+      stats: { hp: 1026694, main_atk: 276894, aux_atk: 330580, missile_atk: 320862, ...XF_DEF } },
+  },
+};
+
 export function mountSetups(app, { active, broadcast, str, fail, nameKey, parsePower }) {
+  const num = (v, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : 0; };
+  const pair = (x) => ({ name: str(x?.name, 40), level: num(x?.level, 999) });
+  const three = (a) => Array.from({ length: 3 }, (_, i) => pair(Array.isArray(a) ? a[i] : null));
+  function cleanData(d = {}) {
+    return {
+      fighter: str(d.fighter, 40), skin: str(d.skin, 40), set: str(d.set, 40), set_count: num(d.set_count, 5),
+      gear: Object.fromEntries(GEAR.map((k) => [k, num(d.gear?.[k], 999)])), ultimate: num(d.ultimate, 999), gems: num(d.gems, 12),
+      drones: three(d.drones), engine: { name: str(d.engine?.name, 60), rank: num(d.engine?.rank, 99), level: num(d.engine?.level, 999) },
+      pilot: str(d.pilot, 40), module: str(d.module, 40), sentinel: pair(d.sentinel), mecha: three(d.mecha),
+      stats: Object.fromEntries(STATS.map((k) => [k, num(d.stats?.[k], 1e10)])),
+    };
+  }
+  // Rows saved before the panel existed only have the text columns.
+  const fromLegacy = (r) => ({ fighter: r.fighter, skin: r.skin, pilot: r.pilot, drones: [{ name: r.drone }], sentinel: { name: r.sentinel }, mecha: [{ name: r.mecha }] });
+  const dataOf = (r) => { let d = {}; try { d = JSON.parse(r.data || '{}'); } catch { /* bad JSON: rebuild */ } return cleanData(Object.keys(d).length ? d : fromLegacy(r)); };
+  const firstName = (a) => a.find((x) => x.name)?.name || '';
+  const hasContent = (d) => !!(d.fighter || d.skin || d.set || d.pilot || d.module || d.sentinel.name || d.engine.name || d.ultimate || d.gems
+    || d.drones.some((x) => x.name) || d.mecha.some((x) => x.name) || Object.values(d.gear).some(Boolean) || Object.values(d.stats).some(Boolean));
+  const equipmentText = (d) => [d.set && `Set ${d.set} ${d.set_count}/5`, Object.values(d.gear).some(Boolean) && `(${GEAR.map((k) => d.gear[k]).join(' / ')})`,
+    d.gems && `gems ${d.gems}/12`, d.ultimate && `Ultimate Lv ${d.ultimate}`, d.engine.name && `${d.engine.name} R${d.engine.rank} Lv ${d.engine.level}`].filter(Boolean).join(', ');
+
   const upsert = db.prepare(
     `INSERT INTO setups (user_id, slot, name, power, equipment, fighter, skin, pilot, drone, sentinel, mecha, note, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -52,6 +97,18 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
       if (!has) for (const s of SEED[key]) upsert.run(u.id, s.slot, s.name, s.power, s.equipment, s.fighter, s.skin, s.pilot, s.drone, s.sentinel, s.mecha, s.note, now());
       setSetting(`setups_seeded:${key}`, '1');
     }
+    // v2: fill the formation panel of seeded rows that never got one (left alone once edited).
+    for (const u of db.prepare("SELECT id, username FROM users WHERE status = 'active'").all()) {
+      const key = nameKey(u.username);
+      if (!SEED_DATA[key] || getSetting(`setups_panel_seeded:${key}`)) continue;
+      for (const [slot, d] of Object.entries(SEED_DATA[key])) {
+        // The levels the old seed put in the note are now on the panel; drop that note if it was never edited.
+        const oldNote = SEED[key].find((x) => x.slot === Number(slot))?.note;
+        db.prepare("UPDATE setups SET data = ?, mecha = ?, drone = ?, note = CASE WHEN note = ? THEN ? ELSE note END WHERE user_id = ? AND slot = ? AND data = '{}'")
+          .run(JSON.stringify(cleanData(d)), firstName(d.mecha), firstName(d.drones), oldNote ?? '', oldNote?.startsWith('Selected in game') ? 'Selected in game.' : '', u.id, Number(slot));
+      }
+      setSetting(`setups_panel_seeded:${key}`, '1');
+    }
   }
 
   app.get('/api/setups', active, (req, res) => {
@@ -63,8 +120,8 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
     const byUser = new Map();
     for (const r of rows) {
       if (!byUser.has(r.user_id)) byUser.set(r.user_id, { id: r.user_id, username: r.username, role: r.role, setups: [] });
-      const { user_id, username, role, ...setup } = r;
-      byUser.get(r.user_id).setups.push(setup);
+      const { user_id, username, role, data, ...setup } = r;
+      byUser.get(r.user_id).setups.push({ ...setup, data: dataOf(r) });
     }
     const best = (m) => Math.max(0, ...m.setups.map((s) => s.power));
     const members = [...byUser.values()].sort((a, b) => best(b) - best(a));
@@ -78,12 +135,14 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
     const b = req.body || {};
     const power = typeof b.power === 'number' ? Math.round(b.power) : parsePower(b.power ?? '');
     if (!Number.isFinite(power) || power < 0 || power > 1e12) fail(400, 'bad_number');
-    const f = {
-      name: str(b.name, 40), power, equipment: str(b.equipment, 200), fighter: str(b.fighter, 40), skin: str(b.skin, 40),
-      pilot: str(b.pilot, 40), drone: str(b.drone, 40), sentinel: str(b.sentinel, 40), mecha: str(b.mecha, 40), note: str(b.note, 200),
-    };
-    if (!FIELDS.some((k) => f[k])) fail(400, 'empty_setup');
-    upsert.run(req.user.id, slot, f.name, f.power, f.equipment, f.fighter, f.skin, f.pilot, f.drone, f.sentinel, f.mecha, f.note, now());
+    // Older clients send flat fields; newer ones send the whole panel in data.
+    const d = cleanData(b.data && typeof b.data === 'object' ? b.data
+      : { ...fromLegacy({ fighter: b.fighter, skin: b.skin, pilot: b.pilot, drone: b.drone, sentinel: b.sentinel, mecha: b.mecha }) });
+    const name = str(b.name, 40), note = str(b.note, 200);
+    const equipment = b.data ? equipmentText(d) : str(b.equipment, 200);
+    if (!name && !power && !note && !equipment && !hasContent(d)) fail(400, 'empty_setup');
+    upsert.run(req.user.id, slot, name, power, equipment, d.fighter, d.skin, d.pilot, firstName(d.drones), d.sentinel.name, firstName(d.mecha), note, now());
+    db.prepare('UPDATE setups SET data = ? WHERE user_id = ? AND slot = ?').run(JSON.stringify(d), req.user.id, slot);
     broadcast('setups');
     res.json({ ok: true });
   });
