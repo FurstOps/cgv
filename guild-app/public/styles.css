@@ -24,7 +24,7 @@
   --signal: #f5b72b;
   --clear: #5fcb9a;
   --display: 'Saira SC', 'Arial Narrow', sans-serif;
-  --body: 'Be Vietnam', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --body: 'Be Vietnam', system-ui, -apple-system, 'Segoe UI', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
   --cut: 14px;
   color-scheme: dark;
 }
@@ -179,6 +179,24 @@ textarea { resize: none; display: block; }
 .role-officer { color: #ff8697; }
 .composer { flex: none; border-top: 1px solid var(--plate); padding: .6rem 0; }
 .composer .row { align-items: flex-end; }
+.composer textarea { flex: 1; min-width: 0; resize: none; min-height: 3.2em; line-height: 1.4; overflow-y: auto; }
+.composer.big textarea { height: 55vh; height: 55dvh; }
+.composer .tools { display: flex; flex-direction: column; align-items: center; gap: .25rem; flex: none; }
+.composer .icon-btn { font-size: 1.15rem; padding: .25rem .6rem; min-width: 2.4rem; }
+.composer .counter { font-size: .75rem; color: var(--haze); min-height: 1em; }
+.composer .counter.low { color: var(--signal); }
+.composer-hint { margin: .3rem 0 0; font-size: .7rem; color: var(--haze); }
+@media (pointer: coarse) { .composer-hint { display: none; } }
+.emoji-panel { border: 1px solid var(--plate); border-radius: 6px; margin-bottom: .5rem; background: rgba(6, 18, 34, .92); }
+.emoji-tabs { display: flex; border-bottom: 1px solid var(--plate); }
+.emoji-tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; padding: .35rem 0; font-size: 1.1rem; cursor: pointer; }
+.emoji-tabs button.on { border-bottom-color: var(--crest); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr)); max-height: 11rem; overflow-y: auto; padding: .3rem; }
+.emoji-grid .emoji { background: none; border: 0; font-size: 1.45rem; padding: .2rem; border-radius: 4px; cursor: pointer; line-height: 1.2; }
+.emoji-grid .emoji:hover, .emoji-grid .emoji:focus-visible { background: var(--plate); }
+.emoji-grid .empty { grid-column: 1 / -1; margin: .5rem; }
+.msg-body.folded { max-height: 9.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.msg .more { font-size: .8rem; padding: .1rem 0; }
 .preview { display: flex; align-items: center; gap: .75rem; }
 .preview img { height: 64px; border-radius: 4px; margin-bottom: .5rem; }
 
