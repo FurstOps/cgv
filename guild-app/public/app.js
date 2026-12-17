@@ -1116,7 +1116,7 @@ function setupPanel(s, action) {
         d.set ? h('span', { class: 'fp-set' }, t('set_label', { name: d.set, n: d.set_count || 0 })) : null),
       h('div', { class: 'fp-col' }, GEAR_POS[1].map(gearTile))),
     h('div', { class: 'fp-row' },
-      fpTile(h('span', { class: 'fp-word' }, t('ultimate')), { lv: d.ultimate, caption: d.ultimate ? t('lv', { n: d.ultimate }) : '', title: t('ultimate') }),
+      fpTile(d.ultimate ? artImg('/art/gear/ultimate.webp') : h('span', { class: 'fp-word' }, t('ultimate')), { lv: d.ultimate, caption: d.ultimate ? t('lv', { n: d.ultimate }) : '', title: t('ultimate') }),
       fpTile(artImg('/art/gear/gems.webp'), { caption: `${d.gems || 0}/12`, title: t('gems') }),
       fpTile(h('div', { class: 'fp-trio' }, drones.length ? drones.map((x) => h('span', { class: 'fp-mini' }, fpPic('drone', x.name, { size: 'xs' }), lvBadge(x.level))) : h('span', { class: 'fp-empty' }, '—')),
         { caption: `${drones.length}/3`, cls: 'fp-wide', title: drones.map((x, i) => `${t(`drone_${i + 1}`)}: ${x.name}${x.level ? ` (${t('lv', { n: x.level })})` : ''}`).join('\n') || t('drones') }),
