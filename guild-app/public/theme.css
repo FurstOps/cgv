@@ -1,0 +1,109 @@
+/* Game skin: navy hex panels, cyan titles and the event-centre artwork from Wing Fighter.
+   Loaded after styles.css, so it only overrides looks; the layout stays in styles.css.
+   Artwork lives in /art (cropped from in-game screenshots, without the baked-in captions). */
+:root {
+  --hangar: #0b1a2e;
+  --deck: rgba(14, 36, 64, .88);
+  --plate: #1a3a60;
+  --rivet: #2d5c8c;
+  --bone: #eaf5ff;
+  --haze: #93b6d6;
+  --signal: #f7cf4f;   /* the gold of "Chasse de Guilde": urgent calls */
+  --cyan: #3fe3ec;     /* the cyan of event titles */
+  --glow: #36a9ff;
+  --frame: rgba(150, 200, 245, .35);
+  --clear: #45e08a;
+}
+
+body {
+  background:
+    linear-gradient(to bottom, rgba(11, 26, 46, 0) 0, var(--hangar) 240px),
+    url('/art/hex.webp') top center / 1400px auto no-repeat,
+    var(--hangar);
+}
+#app { background: linear-gradient(to bottom, rgba(12, 32, 58, .55), rgba(8, 20, 38, .9)); box-shadow: 0 0 0 1px rgba(60, 140, 220, .18); }
+
+/* Titles take the game's cyan, with a faint glow. */
+h1 { color: var(--cyan); text-shadow: 0 0 14px rgba(63, 227, 236, .35), 0 2px 0 rgba(0, 0, 0, .45); }
+
+/* Section headings: the blue ribbon with a chevron, like "Centre d'Evenement". */
+.view h2:not(.card h2):not(.todo h2) {
+  position: relative; color: #fff; font-size: 1.05rem; letter-spacing: .02em;
+  max-width: max-content; padding: .4rem 2.2rem .4rem 1.1rem;
+  background: linear-gradient(90deg, #1b84d6 0%, #14549a 65%, rgba(20, 84, 154, .4) 100%);
+  border-left: 4px solid #4fd2ff;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .4);
+}
+
+/* Cards: dark glass panels with the thin light frame of the in-game banners. */
+.card { background: var(--deck); border: 1px solid var(--frame); border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.card.list > * + * { border-top-color: rgba(90, 150, 210, .25); }
+.tag { background: rgba(26, 58, 96, .9); }
+
+/* Buttons: blue game buttons, gold kept for the one urgent action. */
+.btn { border-radius: 4px; background: linear-gradient(#1f4b7c, #173a62); border-color: var(--rivet); }
+.btn.primary { background: linear-gradient(#4fdcff, #1f8fe0); border-color: #7fe6ff; color: #04223f; box-shadow: 0 0 12px rgba(54, 169, 255, .35); }
+.btn.quiet, .btn.danger { background: transparent; }
+input:not([type=checkbox]):not([type=radio]), select, textarea { background: rgba(6, 18, 34, .85); border-color: var(--rivet); border-radius: 4px; }
+input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: none; box-shadow: 0 0 0 2px rgba(54, 169, 255, .3); }
+
+/* Event artwork behind the top of each tab, fading into the page, like the event-centre cards. */
+.view-help, .view-war, .view-guild {
+  background-repeat: no-repeat; background-position: top center; background-size: 100% auto; background-attachment: local;
+}
+.view-help {
+  background-image: linear-gradient(to bottom, rgba(11, 26, 46, 0) 35%, rgba(11, 26, 46, .85) 70%, var(--hangar) 100%), url('/art/hunt.webp');
+  background-size: 100% min(46vw, 285px), 100% auto;
+  padding-top: max(8.5rem, calc(env(safe-area-inset-top) + 7.5rem));
+}
+.view-war, .view-guild { padding-top: max(6.5rem, calc(env(safe-area-inset-top) + 5.5rem)); }
+.view-war {
+  background-image: linear-gradient(to bottom, rgba(11, 26, 46, 0) 35%, rgba(11, 26, 46, .75) 75%, var(--hangar) 100%), url('/art/war.webp');
+  background-size: 100% min(45vw, 280px), 100% auto;
+}
+.view-guild {
+  background-image: linear-gradient(to bottom, rgba(11, 26, 46, 0) 35%, rgba(11, 26, 46, .75) 75%, var(--hangar) 100%), url('/art/battle.webp');
+  background-size: 100% min(62vw, 385px), 100% auto;
+}
+.view-chat { background: linear-gradient(to bottom, rgba(11, 26, 46, .55), var(--hangar) 160px), url('/art/planet.webp') top right / 220px auto no-repeat; }
+
+/* Help: the call handle in the gold of the hunt banner. */
+.call {
+  background-color: var(--signal);
+  background-image: repeating-linear-gradient(135deg, transparent 0 18px, rgba(11, 26, 46, .08) 18px 36px), linear-gradient(#ffe27a, #f2b92c);
+  box-shadow: 0 0 22px rgba(247, 207, 79, .35);
+}
+.level { background: linear-gradient(#1f4b7c, #132f52); color: var(--signal); }
+.slot { border-color: var(--rivet); }
+.slot.filled { border-color: var(--clear); color: var(--clear); background: rgba(69, 224, 138, .08); }
+
+/* War board */
+.slot-box { background: rgba(6, 18, 34, .8); }
+.slot-box.me { background: rgba(247, 207, 79, .12); }
+.todo { border-color: var(--signal); background: rgba(14, 36, 64, .7); }
+
+/* Chat */
+.channels { border-bottom-color: var(--rivet); }
+.channels a.on { color: var(--cyan); border-bottom-color: var(--cyan); }
+
+/* Bottom bar: the glowing frame line under the event list. */
+.tabs {
+  background: linear-gradient(#123459, #0b2240); border-top: 1px solid #2f8fe0;
+  box-shadow: 0 -1px 0 rgba(79, 210, 255, .35), 0 -8px 20px rgba(0, 0, 0, .35);
+}
+.tabs a.on { color: var(--cyan); }
+.tabs a.on::before { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+.tabs a.on svg { filter: drop-shadow(0 0 6px rgba(63, 227, 236, .6)); }
+
+/* Sign-in: the battlefield art behind the form. */
+.auth {
+  margin: 0; max-width: none; min-height: 100%; padding-top: max(3rem, env(safe-area-inset-top)); justify-content: flex-end;
+  background: linear-gradient(to bottom, rgba(11, 26, 46, .15) 0, rgba(11, 26, 46, .75) 40%, var(--hangar) 62%), url('/art/battle.webp') top center / cover no-repeat;
+}
+.auth > * { width: 100%; max-width: 380px; margin-left: auto; margin-right: auto; }
+.auth .crest { width: 84px; box-shadow: 0 0 0 2px var(--frame), 0 0 20px rgba(54, 169, 255, .4); }
+
+dialog.sheet { background: linear-gradient(#123459, #0b1f3a); border-top: 1px solid #2f8fe0; }
+dialog.sheet h2 { color: var(--cyan); }
+#toast { background: linear-gradient(#4fdcff, #1f8fe0); color: #04223f; }

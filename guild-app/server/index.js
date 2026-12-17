@@ -128,7 +128,7 @@ app.get('/api/config', (req, res) => {
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json').json({
     name: `${GUILD_NAME} Ops`, short_name: GUILD_SHORT, start_url: '/', scope: '/', display: 'standalone',
-    background_color: '#131a24', theme_color: '#131a24',
+    background_color: '#0b1a2e', theme_color: '#0b1a2e',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
