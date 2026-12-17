@@ -10,11 +10,18 @@ if (!keys) {
 webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', keys.publicKey, keys.privateKey);
 export const vapidPublicKey = keys.publicKey;
 
+// Loot names, per language, used in help notifications.
+const LOOT = {
+  en: { nano: 'Nanomaterials', stars: 'Stars', alloy: 'Alloy plates', pilot: 'Pilot fragments', exp: 'EXP cards', badge: 'Pilot badges', manual: 'Training manuals', fighter: 'Fighter fragments', other: 'Resources' },
+  fr: { nano: 'Nanomatériaux', stars: 'Étoiles', alloy: 'Plaques en alliage', pilot: 'Fragments de pilote', exp: "Cartes d'Exp", badge: 'Badges de pilote', manual: 'Manuels de formation', fighter: 'Fragments de chasseur', other: 'Ressources' },
+};
+const loot = (lang, kind) => LOOT[lang][kind] || LOOT[lang].other;
+
 // Notification texts, per language. Unknown languages fall back to English.
 const T = {
   en: {
-    help: (p) => [`${p.name} needs help`, `Resource level ${p.level}${p.note ? ' · ' + p.note : ''}. Open to join the transport.`],
-    help_join: (p) => [`${p.name} is coming`, `${p.count}/3 helpers on your level ${p.level} resource.`],
+    help: (p) => [`${p.name} needs help`, `${loot('en', p.kind)}, level ${p.level}${p.note ? ' · ' + p.note : ''}. Open to join the transport.`],
+    help_join: (p) => [`${p.name} is coming`, `${p.count}/3 helpers on your ${loot('en', p.kind)} (level ${p.level}).`],
     assigned: (p) => [`War target: ${p.enemy}`, p.role === 'breaker' ? 'You are assigned to drop the defensive item.' : 'You are assigned to finish this enemy.'],
     item_down: (p) => [`${p.enemy}: item down`, `${p.name} dropped the item. Your turn to finish.`],
     reset: (p) => ['Board reset', `All enemies are down. Round ${p.round} is open: attack again.`],
@@ -26,8 +33,8 @@ const T = {
     test: () => ['Notifications work', 'This phone will receive guild alerts.'],
   },
   fr: {
-    help: (p) => [`${p.name} a besoin d'aide`, `Ressource niveau ${p.level}${p.note ? ' · ' + p.note : ''}. Ouvre pour rejoindre le transport.`],
-    help_join: (p) => [`${p.name} arrive`, `${p.count}/3 renforts sur ta ressource niveau ${p.level}.`],
+    help: (p) => [`${p.name} a besoin d'aide`, `${loot('fr', p.kind)}, niveau ${p.level}${p.note ? ' · ' + p.note : ''}. Ouvre pour rejoindre le transport.`],
+    help_join: (p) => [`${p.name} arrive`, `${p.count}/3 renforts sur tes ${loot('fr', p.kind)} (niveau ${p.level}).`],
     assigned: (p) => [`Cible de guerre : ${p.enemy}`, p.role === 'breaker' ? "Tu dois faire tomber l'objet défensif." : 'Tu dois achever cet ennemi.'],
     item_down: (p) => [`${p.enemy} : objet tombé`, `${p.name} a fait tomber l'objet. À toi d'achever.`],
     reset: (p) => ['Tableau réinitialisé', `Tous les ennemis sont tombés. Manche ${p.round} ouverte : on peut réattaquer.`],

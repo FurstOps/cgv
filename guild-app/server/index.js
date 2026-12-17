@@ -13,6 +13,8 @@ const GUILD_SHORT = process.env.GUILD_SHORT || 'MPE';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const SESSION_DAYS = 60;
 const MAX_HELPERS = 3;
+// What a loot container can hold in the pillage screen. Keep in sync with public/app.js and the i18n labels.
+const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'other'];
 
 const app = express();
 app.disable('x-powered-by');
@@ -436,7 +438,7 @@ app.get('/uploads/:name', active, (req, res) => {
 // ---------- help calls ----------
 function openHelp() {
   const reqs = db.prepare(
-    `SELECT h.id, h.level, h.note, h.created_at, h.expires_at, u.id AS user_id, u.username
+    `SELECT h.id, h.level, h.kind, h.note, h.created_at, h.expires_at, u.id AS user_id, u.username
      FROM help_requests h JOIN users u ON u.id = h.user_id WHERE h.closed = 0 AND h.expires_at > ? ORDER BY h.id DESC`
   ).all(now());
   const helpers = db.prepare('SELECT r.request_id, u.id, u.username FROM help_responders r JOIN users u ON u.id = r.user_id ORDER BY r.created_at');
@@ -448,12 +450,13 @@ app.get('/api/help', active, (req, res) => res.json({ requests: openHelp(), max:
 app.post('/api/help', active, (req, res) => {
   limit(`help:${req.user.id}`, 6, 600e3);
   const level = int(req.body?.level, 1, 10, null) ?? fail(400, 'bad_level');
+  const kind = LOOT_KINDS.includes(req.body?.kind) ? req.body.kind : fail(400, 'bad_kind');
   const minutes = int(req.body?.minutes, 5, 180, 30);
   const note = str(req.body?.note, 80);
-  const id = Number(db.prepare('INSERT INTO help_requests (user_id, level, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .run(req.user.id, level, note, now(), now() + minutes * 60e3).lastInsertRowid);
+  const id = Number(db.prepare('INSERT INTO help_requests (user_id, level, kind, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(req.user.id, level, kind, note, now(), now() + minutes * 60e3).lastInsertRowid);
   broadcast('help');
-  notify(activeUserIds(req.user.id), 'help', 'help', { name: req.user.username, level, note },
+  notify(activeUserIds(req.user.id), 'help', 'help', { name: req.user.username, level, kind, note },
     { urgent: true, ttl: minutes * 60, tag: `help-${id}`, url: '/#help' });
   res.json({ id });
 });
@@ -470,7 +473,7 @@ app.post('/api/help/:id/join', active, (req, res) => {
     return n + Number(r.changes);
   });
   broadcast('help');
-  notify([h.user_id], 'help', 'help_join', { name: req.user.username, count, level: h.level }, { urgent: true, tag: `help-${h.id}`, url: '/#help' });
+  notify([h.user_id], 'help', 'help_join', { name: req.user.username, count, level: h.level, kind: h.kind }, { urgent: true, tag: `help-${h.id}`, url: '/#help' });
   res.json({ ok: true });
 });
 app.post('/api/help/:id/leave', active, (req, res) => {

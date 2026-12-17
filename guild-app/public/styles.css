@@ -115,6 +115,19 @@ textarea { resize: none; display: block; }
 .request.mine { box-shadow: inset 4px 0 0 var(--signal); }
 .request-head { display: flex; gap: .85rem; align-items: center; }
 .level { flex: none; display: grid; place-items: center; width: 52px; height: 52px; font: 700 1.7rem/1 var(--display); background: var(--plate); color: var(--signal); clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
+/* loot container, drawn like the in-game canister with its level disc */
+.loot { position: relative; flex: none; display: grid; place-items: center; width: 52px; height: 68px; }
+.loot img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.loot-q { display: grid; place-items: center; width: 100%; height: 100%; background: var(--plate); color: var(--signal); font: 700 1.7rem/1 var(--display); border-radius: 4px; }
+.loot-level { position: absolute; left: -6px; bottom: -6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #000; color: #fff; border: 2px solid #fff; font: 700 .8125rem/1 var(--body); }
+.loot-line { margin: .1rem 0 0; font-weight: 600; color: var(--signal); }
+.loot-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: .4rem; }
+.loot-choice input { position: absolute; opacity: 0; }
+.loot-choice > span { display: flex; flex-direction: column; align-items: center; gap: .3rem; padding: .5rem .2rem; border: 1px solid var(--rivet); border-radius: 6px; cursor: pointer; text-align: center; min-width: 0; }
+.loot-choice .loot { width: 40px; height: 52px; }
+.loot-choice small { font-size: .6875rem; font-weight: 600; line-height: 1.15; max-width: 100%; overflow-wrap: break-word; hyphens: manual; }
+.loot-choice input:checked + span { border-color: var(--signal); box-shadow: inset 0 0 0 2px var(--signal); }
+.loot-choice input:focus-visible + span { outline: 2px solid var(--signal); outline-offset: 2px; }
 .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin: .9rem 0 .7rem; }
 .slot { min-height: 34px; padding: .35rem .5rem; border: 1px dashed var(--rivet); border-radius: 4px; font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot.filled { border: 1px solid var(--clear); color: var(--clear); }

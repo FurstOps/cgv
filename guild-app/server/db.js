@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS help_requests (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   level INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'other',       -- what the loot container holds (see LOOT_KINDS)
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
@@ -137,6 +138,10 @@ CREATE TABLE IF NOT EXISTS audit (
 for (const [i, slug] of ['general', 'war', 'builds'].entries()) {
   db.prepare('INSERT OR IGNORE INTO channels (slug, sort) VALUES (?, ?)').run(slug, i);
 }
+
+// Migrations for databases created before a column existed.
+const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
 
