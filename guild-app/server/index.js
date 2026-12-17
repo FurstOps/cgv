@@ -15,7 +15,7 @@ const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 const SESSION_DAYS = 60;
 const MAX_HELPERS = 3;
 // What a loot container can hold in the pillage screen. Keep in sync with public/app.js and the i18n labels.
-const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'other'];
+const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'diamond', 'other'];
 
 const app = express();
 app.disable('x-powered-by');

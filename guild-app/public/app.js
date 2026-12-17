@@ -249,7 +249,7 @@ async function viewHelp() {
   show(callBtn, h('h2', {}, t('open_calls')), list);
 }
 // What a loot container can hold in the pillage screen. Keep in sync with LOOT_KINDS in server/index.js.
-const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'other'];
+const LOOT_KINDS = ['nano', 'stars', 'alloy', 'pilot', 'exp', 'badge', 'manual', 'fighter', 'module', 'diamond', 'other'];
 const lootIcon = (kind, level) => h('span', { class: `loot loot-${kind}` },
   kind === 'other' ? h('span', { class: 'loot-q' }, '?') : h('img', { src: `/icons/loot/${kind}.webp`, alt: '' }),
   level ? h('span', { class: 'loot-level' }, String(level)) : null);

@@ -12,8 +12,8 @@ export const vapidPublicKey = keys.publicKey;
 
 // Loot names, per language, used in help notifications.
 const LOOT = {
-  en: { nano: 'Nanomaterials', stars: 'Stars', alloy: 'Alloy plates', pilot: 'Pilot fragments', exp: 'EXP cards', badge: 'Pilot badges', manual: 'Training manuals', fighter: 'Fighter fragments', module: 'Random modules', other: 'Resources' },
-  fr: { nano: 'Nanomatériaux', stars: 'Étoiles', alloy: 'Plaques en alliage', pilot: 'Fragments de pilote', exp: "Cartes d'Exp", badge: 'Badges de pilote', manual: 'Manuels de formation', fighter: 'Fragments de chasseur', module: 'Modules aléatoires', other: 'Ressources' },
+  en: { nano: 'Nanomaterials', stars: 'Stars', alloy: 'Alloy plates', pilot: 'Pilot fragments', exp: 'EXP cards', badge: 'Pilot badges', manual: 'Training manuals', fighter: 'Fighter fragments', module: 'Random modules', diamond: 'Diamonds', other: 'Resources' },
+  fr: { nano: 'Nanomatériaux', stars: 'Étoiles', alloy: 'Plaques en alliage', pilot: 'Fragments de pilote', exp: "Cartes d'Exp", badge: 'Badges de pilote', manual: 'Manuels de formation', fighter: 'Fragments de chasseur', module: 'Modules aléatoires', diamond: 'Diamants', other: 'Ressources' },
 };
 const loot = (lang, kind) => LOOT[lang][kind] || LOOT[lang].other;
 
