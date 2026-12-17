@@ -147,6 +147,28 @@ async function run() {
   assert.ok(war.enemies.every((e) => e.state === 'alive' && e.item === 'unknown'));
   assert.equal(war.enemies[0].breaker, 'Zinc80'); // assignments survive a reset
 
+  // war plan: officers draw fighter -> enemy lines, 8 a day per fighter
+  assert.equal(war.plan.per_day, 8);
+  const zinc = war.plan.fighters.find((f) => f.name === 'Zinc80');
+  const jvd = war.plan.fighters.find((f) => f.name === 'JVD');
+  assert.equal(zinc.user_id, pendingId);
+  await mem.refused(403, 'POST', `/api/war/${war.id}/attacks`, { roster_id: zinc.id, enemy_id: a.id });
+  for (let i = 0; i < 8; i++) await lead.ok('POST', `/api/war/${war.id}/attacks`, { roster_id: zinc.id, enemy_id: i < 5 ? a.id : b.id });
+  await lead.refused(409, 'POST', `/api/war/${war.id}/attacks`, { roster_id: zinc.id, enemy_id: c.id }); // 9th of the day
+  const { id: jvdAttack } = await lead.ok('POST', `/api/war/${war.id}/attacks`, { roster_id: jvd.id, enemy_id: c.id });
+  await lead.refused(400, 'POST', `/api/war/${war.id}/attacks`, { roster_id: jvd.id, enemy_id: 99999 });
+  ({ war } = await mem.ok('GET', '/api/war'));
+  assert.equal(war.plan.attacks.length, 9);
+  const zincAttack = war.plan.attacks.find((x) => x.roster_id === zinc.id);
+  await mem.ok('PATCH', `/api/attacks/${zincAttack.id}`, { status: 'done' });        // own attack
+  await mem.refused(403, 'PATCH', `/api/attacks/${jvdAttack}`, { status: 'done' });  // someone else's
+  await mem.refused(403, 'DELETE', `/api/attacks/${jvdAttack}`);
+  await lead.ok('DELETE', `/api/attacks/${jvdAttack}`);
+  await lead.ok('POST', `/api/war/${war.id}/attacks/clear`);
+  ({ war } = await mem.ok('GET', '/api/war'));
+  assert.deepEqual(war.plan.attacks.map((x) => x.status), ['done']); // done attacks still count for the day
+  await lead.refused(400, 'POST', `/api/war/${war.id}/enemies`, { text: Array.from({ length: 17 }, (_, i) => `E${i}`).join('\n') }); // 4 + 17 > 20
+
 
   // hyper battlefield
   await mem.refused(403, 'POST', '/api/bf', { title: 'Hyper' });

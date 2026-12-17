@@ -327,6 +327,15 @@ async function viewWar() {
     }
   }
 
+  // Attacks an officer drew for me on the war plan.
+  const plan = war.plan;
+  const myFighter = plan.fighters.find((f) => f.user_id === me);
+  const enemyName = new Map(war.enemies.map((e) => [e.id, e.name]));
+  for (const a of plan.attacks) {
+    if (!myFighter || a.roster_id !== myFighter.id || a.status !== 'planned') continue;
+    todo.push([{ power: war.enemies.find((e) => e.id === a.enemy_id)?.power || 0 }, t('do_attack', { name: enemyName.get(a.enemy_id) }), 'attack_done', null, true, a.id]);
+  }
+
   const slot = (e, key, label) => {
     const uid = e[`${key}_id`];
     const name = e[key];
@@ -373,9 +382,10 @@ async function viewWar() {
       h('h2', {}, titled('flag', t('brief'))),
       h('p', { class: war.brief ? 'brief-text' : 'muted' }, war.brief || t('brief_empty')),
       isOfficer() && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
-    todo.length ? h('section', { class: 'todo' }, h('h2', {}, titled('target', t('my_targets'))), todo.map(([e, text, label, body, ready]) =>
+    todo.length ? h('section', { class: 'todo' }, h('h2', {}, titled('target', t('my_targets'))), todo.map(([e, text, label, body, ready, attackId]) =>
       h('div', { class: `todo-item${ready ? ' ready' : ''}` }, h('span', { class: 'grow' }, text, h('small', {}, ' ' + fmtPower(e.power))),
-        h('button', { class: 'btn', onclick: patch(e.id, body) }, t(label))))) : null,
+        h('button', { class: 'btn', onclick: attackId ? act(() => api('PATCH', `/api/attacks/${attackId}`, { status: 'done' })) : patch(e.id, body) }, t(label))))) : null,
+    warBoard(war),
     h('div', { class: 'row section-head' },
       h('h2', { class: 'grow' }, titled('sword', t('enemies'))),
       war.enemies.length ? h('span', { class: 'muted' }, t('enemies_left', { n: up.length, total: war.enemies.length })) : null),
@@ -385,6 +395,164 @@ async function viewWar() {
       h('button', { class: 'btn wide', onclick: act(async () => { if (confirm(t('reset_confirm'))) await api('POST', `/api/war/${war.id}/reset`); }) }, t('reset_board')),
       h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('end_confirm'))) await api('POST', `/api/war/${war.id}/end`); }) }, t('end_war'))),
   );
+}
+// ---------- war plan: draw a line from one of our fighters to an enemy ----------
+// Rows of 5, like the game's war screen; a short last row is centred, so it sits offset from the rows above.
+const ROW = 5;
+const rowsOf = (list) => Array.from({ length: Math.ceil(list.length / ROW) }, (_, i) => list.slice(i * ROW, i * ROW + ROW));
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+const shortName = (s) => (s.length > 11 ? s.slice(0, 10) + '…' : s);
+
+function warBoard(war) {
+  const { plan } = war;
+  const officer = isOfficer();
+  const me = state.me.id;
+  const mine = plan.fighters.find((f) => f.user_id === me);
+  if (state.wbSel && !plan.fighters.some((f) => f.id === state.wbSel)) state.wbSel = null;
+  const sel = state.wbSel ?? (officer ? null : mine?.id ?? null);
+  const enemies = [...war.enemies].sort((a, b) => a.id - b.id); // the order they were pasted in = the order on the game screen
+  const used = new Map(), incoming = new Map();
+  for (const a of plan.attacks) {
+    used.set(a.roster_id, (used.get(a.roster_id) || 0) + 1);
+    if (a.status === 'planned') incoming.set(a.enemy_id, (incoming.get(a.enemy_id) || 0) + 1);
+  }
+  const drawable = officer && plan.fighters.length && enemies.length;
+
+  const enemyCell = (e) => h('div', { class: `wb-cell wb-enemy ${e.state}${drawable ? ' grab' : ''}`, 'data-enemy': e.id },
+    avatar(e.name, { tone: e.state === 'defeated' ? 'dead' : 'enemy' }),
+    h('b', {}, shortName(e.name)),
+    h('small', {}, fmtPower(e.power)),
+    incoming.get(e.id) ? h('i', { class: 'wb-count' }, `×${incoming.get(e.id)}`) : null);
+  const fighterCell = (f) => {
+    const n = used.get(f.id) || 0;
+    return h('div', {
+      class: `wb-cell wb-ours${f.id === sel ? ' sel' : ''}${f.id === mine?.id ? ' me' : ''}${n >= plan.per_day ? ' full' : ''}${drawable ? ' grab' : ''}`,
+      'data-fighter': f.id,
+    },
+      avatar(f.name, { role: f.game_role }),
+      h('b', {}, shortName(f.name)),
+      h('small', {}, fmtPower(f.power)),
+      h('span', { class: 'wb-ammo', title: t('wb_attacks_used', { n, max: plan.per_day }) },
+        Array.from({ length: plan.per_day }, (_, i) => h('i', { class: i < n ? 'on' : '' }))));
+  };
+  const side = (cls, list, cell) => h('div', { class: `wb-side ${cls}` }, rowsOf(list).map((r) => h('div', { class: 'wb-row' }, r.map(cell))));
+
+  const svg = svgEl('svg', { class: 'wb-lines', 'aria-hidden': 'true' });
+  const board = h('div', { class: 'wb' },
+    side('theirs', enemies, enemyCell),
+    h('div', { class: 'wb-space' }, h('span', {}, t('versus', { name: war.opponent }))),
+    side('ours', plan.fighters, fighterCell),
+    svg);
+
+  // Lines are drawn once the cells are laid out, and again when the screen turns or resizes.
+  const centre = (el, edge) => {
+    const b = board.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return [r.left - b.left + r.width / 2, edge === 'top' ? r.top - b.top + 6 : r.bottom - b.top - 6];
+  };
+  const drawLines = () => {
+    if (!board.isConnected) return window.removeEventListener('resize', drawLines);
+    svg.replaceChildren();
+    const pairs = new Map();
+    for (const a of plan.attacks) {
+      const k = `${a.roster_id}:${a.enemy_id}`;
+      const p = pairs.get(k) || { ...a, n: 0, done: 0 };
+      p.n++; if (a.status === 'done') p.done++;
+      pairs.set(k, p);
+    }
+    for (const p of pairs.values()) {
+      const from = board.querySelector(`[data-fighter="${p.roster_id}"]`), to = board.querySelector(`[data-enemy="${p.enemy_id}"]`);
+      if (!from || !to) continue;
+      const [x1, y1] = centre(from, 'top'), [x2, y2] = centre(to, 'bottom');
+      const dim = sel && p.roster_id !== sel;
+      const cls = `wb-line${p.done === p.n ? ' done' : ''}${dim ? ' dim' : ''}`;
+      svg.append(svgEl('line', { x1, y1, x2, y2, class: cls }), svgEl('circle', { cx: x2, cy: y2, r: 4, class: cls }));
+      if (p.n > 1 && !dim) {
+        const g = svgEl('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2, class: 'wb-times' });
+        g.textContent = `×${p.n}`;
+        svg.append(g);
+      }
+    }
+  };
+  requestAnimationFrame(drawLines);
+  window.addEventListener('resize', drawLines);
+
+  // Finger (or mouse) drawing: press on a fighter, slide to an enemy, let go. The other way round works too.
+  const select = (id) => { state.wbSel = state.wbSel === id ? null : id; renderTab(); };
+  let drag = null;
+  board.addEventListener('pointerdown', (ev) => {
+    const cell = ev.target.closest('[data-fighter],[data-enemy]');
+    if (!cell) return;
+    if (!drawable) { if (cell.dataset.fighter) select(Number(cell.dataset.fighter)); return; }
+    ev.preventDefault();
+    board.setPointerCapture(ev.pointerId);
+    const [x, y] = centre(cell, cell.dataset.fighter ? 'top' : 'bottom');
+    const line = svgEl('line', { x1: x, y1: y, x2: x, y2: y, class: 'wb-line drawing' });
+    svg.append(line);
+    drag = { cell, line, moved: false };
+  });
+  board.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    const b = board.getBoundingClientRect();
+    drag.line.setAttribute('x2', ev.clientX - b.left);
+    drag.line.setAttribute('y2', ev.clientY - b.top);
+    drag.moved = true;
+    for (const c of board.querySelectorAll('.wb-cell.hover')) c.classList.remove('hover');
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(drag.cell.dataset.fighter ? '[data-enemy]' : '[data-fighter]');
+    if (over && board.contains(over)) over.classList.add('hover');
+  });
+  const finish = async (ev) => {
+    if (!drag) return;
+    const { cell, line } = drag;
+    drag = null;
+    line.remove();
+    for (const c of board.querySelectorAll('.wb-cell.hover')) c.classList.remove('hover');
+    if (ev.type === 'pointercancel') return;
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-fighter],[data-enemy]');
+    if (!over || over === cell || !board.contains(over)) { if (cell.dataset.fighter) select(Number(cell.dataset.fighter)); return; }
+    const fighter = cell.dataset.fighter || over.dataset.fighter, enemy = cell.dataset.enemy || over.dataset.enemy;
+    if (!fighter || !enemy) return;
+    try {
+      const r = await api('POST', `/api/war/${war.id}/attacks`, { roster_id: Number(fighter), enemy_id: Number(enemy) });
+      navigator.vibrate?.(15);
+      const f = plan.fighters.find((x) => x.id === Number(fighter));
+      toast(t('wb_added', { name: f?.name || '', left: r.left }));
+    } catch (e) { toast(errorText(e.code || 'generic'), true); }
+  };
+  board.addEventListener('pointerup', finish);
+  board.addEventListener('pointercancel', finish);
+
+  // The selected fighter's attacks, to tick off or remove.
+  const selF = plan.fighters.find((f) => f.id === sel);
+  const enemyById = new Map(war.enemies.map((e) => [e.id, e]));
+  const list = selF && h('div', { class: 'wb-list' },
+    h('div', { class: 'row' }, avatar(selF.name, { role: selF.game_role, size: 's' }), h('b', { class: 'grow' }, selF.name),
+      h('span', { class: 'muted' }, t('wb_attacks_used', { n: used.get(selF.id) || 0, max: plan.per_day }))),
+    plan.attacks.filter((a) => a.roster_id === selF.id).map((a, i) => {
+      const canTick = officer || selF.id === mine?.id;
+      return h('div', { class: `wb-attack ${a.status}` },
+        h('span', { class: 'wb-n' }, String(i + 1)),
+        h('span', { class: 'grow' }, enemyById.get(a.enemy_id)?.name || '?', h('small', { class: 'muted' }, ' ' + fmtPower(enemyById.get(a.enemy_id)?.power || 0))),
+        canTick && h('button', { class: 'btn', onclick: act(() => api('PATCH', `/api/attacks/${a.id}`, { status: a.status === 'done' ? 'planned' : 'done' })) },
+          a.status === 'done' ? glyph('check') : null, t(a.status === 'done' ? 'wb_done' : 'attack_done')),
+        officer && h('button', { class: 'btn quiet', 'aria-label': t('delete'), onclick: act(() => api('DELETE', `/api/attacks/${a.id}`)) }, glyph('cross')));
+    }),
+    !plan.attacks.some((a) => a.roster_id === selF.id) && h('p', { class: 'muted' }, t(officer ? 'wb_none_officer' : 'wb_none')));
+
+  const total = plan.attacks.length, done = plan.attacks.filter((a) => a.status === 'done').length;
+  return h('section', { class: 'wb-wrap' },
+    h('div', { class: 'row section-head' },
+      h('h2', { class: 'grow' }, titled('target', t('wb_title'))),
+      h('span', { class: 'muted' }, t('wb_day', { day: new Date(plan.day + 'T12:00').toLocaleDateString(uiLang, { weekday: 'short', day: 'numeric', month: 'short' }) }))),
+    plan.fighters.length ? null : h('p', { class: 'muted' }, t('wb_no_roster')),
+    enemies.length ? null : h('p', { class: 'muted' }, t('wb_no_enemies')),
+    h('p', { class: 'muted wb-help' }, t(officer ? 'wb_help_officer' : 'wb_help', { max: plan.per_day })),
+    total ? h('div', { class: 'stats' },
+      stat(`${total}/${plan.fighters.length * plan.per_day}`, t('wb_planned'), 'target', 'gold'),
+      stat(done, t('wb_done_n'), 'check', 'ok')) : null,
+    board,
+    list,
+    officer && total > done && h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('wb_clear_confirm'))) await api('POST', `/api/war/${war.id}/attacks/clear`); }) }, t('wb_clear')));
 }
 function openBriefSheet(war) {
   sheet(t('edit_brief'), (close) => h('form', { onsubmit: act(async (e) => { await api('PATCH', `/api/war/${war.id}`, { brief: new FormData(e.target).get('brief') }); close(); }) },
