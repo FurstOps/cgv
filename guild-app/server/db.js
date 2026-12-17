@@ -125,6 +125,16 @@ CREATE TABLE IF NOT EXISTS reminders (
   sent_at INTEGER
 );
 
+-- The guild as it is in the game, kept by officers. App accounts are matched to it by name.
+CREATE TABLE IF NOT EXISTS roster (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  game_role TEXT NOT NULL DEFAULT 'member', -- leader | officer | member
+  level INTEGER NOT NULL DEFAULT 0,
+  power INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY,
   actor TEXT NOT NULL,
@@ -139,6 +149,21 @@ for (const [i, slug] of ['general', 'war', 'builds'].entries()) {
 }
 
 export const now = () => Date.now();
+
+// The in-game roster of Mors Principium Est on 17/12/2026, loaded once. Officers keep it current from the Guild tab.
+const ROSTER_SEED = [
+  ['Trainer', 'leader', 100, 42523142], ['XFRESS', 'officer', 100, 54248277], ['JVD', 'officer', 100, 46354210],
+  ['jj73', 'officer', 100, 41385907], ['ssaulabi197', 'member', 100, 25217103], ['azerty13640', 'member', 100, 14775472],
+  ['player3783335', 'member', 100, 13178217], ['Zinc80', 'member', 81, 3130042], ['Ngọcminh', 'member', 70, 1937569],
+  ['player1595230', 'member', 84, 502505],
+];
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roster_seeded'").get()) {
+  if (process.env.ROSTER_SEED !== 'off') {
+    const ins = db.prepare('INSERT OR IGNORE INTO roster (name, game_role, level, power, updated_at) VALUES (?, ?, ?, ?, ?)');
+    for (const [name, role, level, power] of ROSTER_SEED) ins.run(name, role, level, power, Date.now());
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('roster_seeded', '1')").run();
+}
 
 export function getSetting(key) {
   return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;

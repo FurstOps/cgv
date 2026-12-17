@@ -75,6 +75,24 @@ async function run() {
   await anon.refused(401, 'POST', '/api/login', { username: 'Zinc80', password: 'nope' });
   await lead.refused(403, 'POST', '/api/help', { level: 4 }, { Origin: 'https://evil.example' }); // cross-site request
 
+  // in-game roster: seeded once, matched to accounts by name, kept by officers
+  let { roster } = await mem.ok('GET', '/api/roster');
+  assert.equal(roster.length, 10);
+  assert.equal(roster[0].name, 'Trainer');
+  assert.equal(roster.find((r) => r.name === 'Zinc80').account.status, 'active');
+  assert.equal(roster.find((r) => r.name === 'JVD').account, null);
+  await mem.refused(403, 'POST', '/api/roster', { name: 'Newbie' });
+  await lead.refused(409, 'POST', '/api/roster', { name: 'zinc80' });
+  const { id: rid } = await lead.ok('POST', '/api/roster', { name: 'Newbie', level: 40, power: 900000 });
+  await lead.ok('PATCH', `/api/roster/${rid}`, { game_role: 'officer', power: 1200000 });
+  assert.equal((await lead.ok('GET', '/api/roster')).roster.find((r) => r.id === rid).game_role, 'officer');
+  await lead.ok('DELETE', `/api/roster/${rid}`);
+  assert.equal((await lead.ok('GET', '/api/roster')).roster.length, 10);
+  const deco = new Client();
+  await deco.ok('POST', '/api/register', { username: '⁓XFRΞSS⁓', password: 'password4', code: (await lead.ok('POST', '/api/invites', {})).code });
+  ({ roster } = await lead.ok('GET', '/api/roster'));
+  assert.equal(roster.find((r) => r.name === 'XFRESS').account.status, 'pending'); // decorated name still matches
+
   // help calls
   const { id: helpId } = await mem.ok('POST', '/api/help', { level: 6, minutes: 30, note: 'enemy 45M' });
   await mem.refused(400, 'POST', `/api/help/${helpId}/join`);

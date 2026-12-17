@@ -193,3 +193,9 @@ dialog.sheet[open] { animation: rise .18s ease-out; }
 #toast.bad { background: var(--crest); color: #fff; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.roster-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 0; }
+button.roster-row { cursor: pointer; }
+.roster-row .power { font-size: 1rem; }
+.tag.muted { opacity: .7; }
+.roster-row small { display: block; font-size: .8rem; }

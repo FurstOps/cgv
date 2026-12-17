@@ -454,8 +454,8 @@ function onMessage(m) {
 // ---------- guild ----------
 async function viewGuild() {
   const officer = isOfficer();
-  const [members, rem, inv, log] = await Promise.all([
-    loadMembers(), api('GET', '/api/reminders'),
+  const [members, { roster }, rem, inv, log] = await Promise.all([
+    loadMembers(), api('GET', '/api/roster'), api('GET', '/api/reminders'),
     officer ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
   ]);
   if (state.tab !== 'guild') return;
@@ -478,12 +478,24 @@ async function viewGuild() {
         canRemove && h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
   };
 
+  const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
+  const rosterRow = (r) => h(officer ? 'button' : 'div', { class: 'row roster-row', type: officer ? 'button' : null, onclick: officer ? () => openRosterSheet(r) : null },
+    h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`)),
+    h('span', { class: 'power' }, fmtPower(r.power)),
+    r.account?.status === 'active' ? h('span', { class: 'tag' }, t('in_app'))
+      : r.account ? h('span', { class: 'tag warn' }, t('waiting_short')) : h('span', { class: 'tag muted' }, t('not_in_app')));
+
   show(
     h('h1', {}, state.config.guildName),
     pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
-      h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username, ' ',
+          inRoster.has(m.id) ? h('span', { class: 'tag' }, t('in_roster')) : h('span', { class: 'tag warn' }, t('not_in_roster'))),
         h('button', { class: 'btn quiet', onclick: post(`/api/members/${m.id}/remove`) }, t('reject')),
         h('button', { class: 'btn primary', onclick: post(`/api/members/${m.id}/approve`) }, t('approve'))))) : null,
+
+    h('section', {}, h('h2', {}, t('roster_title', { n: roster.length })),
+      h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
+      officer && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
 
     h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
 
@@ -522,6 +534,31 @@ function openInviteSheet() {
     h('div', { class: 'field' }, h('span', {}, t('valid_for')), chips('hours', [[24, t('hours', { n: 24 })], [48, t('hours', { n: 48 })], [168, t('days', { n: 7 })]], 48)),
     h('div', { class: 'field' }, h('span', {}, t('uses')), chips('uses', [1, 3, 5, 10].map((n) => [n, String(n)]), 1)),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('new_invite'))));
+}
+// Accepts 54248277, 54 248 277, 54.2M or 54,2M.
+const parsePower = (v) => {
+  const m = /^([\d\s.,]+)\s*([kmb]?)$/i.exec(String(v || '').trim());
+  if (!m) return 0;
+  const unit = { k: 1e3, m: 1e6, b: 1e9 }[m[2].toLowerCase()] || 1;
+  const num = unit === 1 ? Number(m[1].replace(/[\s.,]/g, '')) : Number(m[1].replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(num) ? Math.round(num * unit) : 0;
+};
+function openRosterSheet(r) {
+  sheet(r ? r.name : t('roster_add'), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = new FormData(e.target);
+    const body = { name: f.get('name'), game_role: f.get('game_role'), level: Number(f.get('level')) || 0, power: parsePower(f.get('power')) };
+    await api(r ? 'PATCH' : 'POST', r ? `/api/roster/${r.id}` : '/api/roster', body);
+    close(); renderTab();
+  }) },
+    field(t('username'), h('input', { name: 'name', required: true, maxLength: 32, value: r?.name || '' })),
+    h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
+    field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
+    field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
+    r && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+      if (!confirm(t('roster_remove_confirm', { name: r.name }))) return;
+      await api('DELETE', `/api/roster/${r.id}`); close(); renderTab();
+    }) }, t('roster_remove'))));
 }
 function openReminderSheet() {
   const d = new Date(Date.now() + 3600e3); d.setSeconds(0, 0);

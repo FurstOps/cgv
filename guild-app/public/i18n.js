@@ -63,6 +63,11 @@ const en = {
   a_approved: '{actor} approved {target}', a_rejected: '{actor} rejected {target}', a_removed: '{actor} removed {target}',
   a_left: '{actor} left', a_made_officer: '{actor} made {target} an officer', a_made_member: '{actor} made {target} a member',
   a_made_leader: '{actor} handed leadership to {target}', a_created_invite: '{actor} created an invite',
+  a_roster_added: '{actor} added {target} to the roster', a_roster_removed: '{actor} took {target} off the roster',
+  roster_title: 'In-game roster ({n}/20)', roster_empty: 'Nobody on the roster yet.', roster_add: 'Add a player',
+  roster_remove: 'Take off the roster', roster_remove_confirm: 'Take {name} off the roster? Their app account, if any, stays.',
+  game_role: 'Rank in the game', level: 'Level', lv: 'Lv {n}', in_app: 'in the app', not_in_app: 'not in the app',
+  waiting_short: 'waiting', in_roster: 'on the roster', not_in_roster: 'not on the roster',
   // settings
   settings: 'Your settings', my_language: 'Your language', auto_translate: 'Translate chat messages automatically',
   translate_off: 'Chat translation is not set up on the server yet.',
@@ -83,6 +88,7 @@ const en = {
   e_bad_image: 'Use a PNG, JPEG or WebP image.', e_too_large: 'The image is too large (6 MB max).',
   e_transfer_first: 'Hand over leadership before leaving.', e_bad_password: 'The current password is wrong.',
   e_bad_time: 'Pick a time in the future.', e_empty_list: 'Enter at least one enemy.', e_network: 'No connection to the server.',
+  e_already_in_roster: 'This name is already on the roster.', e_bad_number: 'Check the level and the power.',
   e_generic: 'That did not work ({code}).',
 };
 
@@ -137,6 +143,11 @@ const fr = {
   a_approved: '{actor} a validé {target}', a_rejected: '{actor} a refusé {target}', a_removed: '{actor} a retiré {target}',
   a_left: '{actor} est parti', a_made_officer: '{actor} a nommé {target} officier', a_made_member: '{actor} a repassé {target} membre',
   a_made_leader: '{actor} a transmis le rôle de chef à {target}', a_created_invite: '{actor} a créé une invitation',
+  a_roster_added: '{actor} a ajouté {target} à la liste', a_roster_removed: '{actor} a retiré {target} de la liste',
+  roster_title: 'Liste en jeu ({n}/20)', roster_empty: 'Personne dans la liste pour le moment.', roster_add: 'Ajouter un joueur',
+  roster_remove: 'Retirer de la liste', roster_remove_confirm: "Retirer {name} de la liste ? Son compte dans l'appli, s'il en a un, reste.",
+  game_role: 'Rang dans le jeu', level: 'Niveau', lv: 'Niv. {n}', in_app: "dans l'appli", not_in_app: "pas dans l'appli",
+  waiting_short: 'en attente', in_roster: 'dans la liste', not_in_roster: 'absent de la liste',
   settings: 'Tes réglages', my_language: 'Ta langue', auto_translate: 'Traduire automatiquement les messages du tchat',
   translate_off: "La traduction du tchat n'est pas encore configurée sur le serveur.",
   notifications: 'Notifications sur ce téléphone', notif_on: 'Activer les notifications', notif_off: 'Désactiver sur ce téléphone',
@@ -155,6 +166,7 @@ const fr = {
   e_bad_image: 'Utilise une image PNG, JPEG ou WebP.', e_too_large: "L'image est trop lourde (6 Mo max).",
   e_transfer_first: 'Transmets le rôle de chef avant de partir.', e_bad_password: 'Le mot de passe actuel est incorrect.',
   e_bad_time: 'Choisis une date à venir.', e_empty_list: 'Saisis au moins un ennemi.', e_network: 'Pas de connexion au serveur.',
+  e_already_in_roster: 'Ce nom est déjà dans la liste.', e_bad_number: 'Vérifie le niveau et la puissance.',
   e_generic: "Ça n'a pas fonctionné ({code}).",
 };
 
