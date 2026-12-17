@@ -26,7 +26,12 @@ app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
 // ---------- helpers ----------
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const isOfficer = (u) => u.role === 'leader' || u.role === 'officer';
-const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+// Cut on code points so an emoji at the limit is never split in half.
+const str = (v, max) => {
+  if (typeof v !== 'string') return '';
+  const s = v.trim();
+  return s.length <= max ? s : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+};
 const int = (v, min, max, dflt) => (Number.isInteger(v) && v >= min && v <= max ? v : dflt);
 
 class HttpError extends Error {
@@ -429,7 +434,7 @@ app.get('/api/channels/:id/messages', active, (req, res) => {
 app.post('/api/channels/:id/messages', active, (req, res) => {
   limit(`msg:${req.user.id}`, 30, 60e3);
   const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
-  const body = str(req.body?.body, 2000);
+  const body = str(req.body?.body, 4000);
   const image = typeof req.body?.image === 'string' && /^[a-f0-9]{32}\.(png|jpg|webp)$/.test(req.body.image) ? req.body.image : null;
   if (!body && !image) fail(400, 'empty_message');
   const id = db.prepare('INSERT INTO messages (channel_id, user_id, body, image, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -443,7 +448,8 @@ app.post('/api/channels/:id/messages', active, (req, res) => {
   const everyone = isOfficer(req.user) && /(^|\s)@all\b/.test(lower);
   const mentioned = others.filter((u) => everyone || lower.includes('@' + u.username.toLowerCase())).map((u) => u.id);
   const rest = others.map((u) => u.id).filter((uid) => !mentioned.includes(uid));
-  const p = { name: req.user.username, channel: ch.slug, text: body || '📷' };
+  const short = Array.from(body); // a push payload is capped at about 4 KB
+  const p = { name: req.user.username, channel: ch.slug, text: (short.length > 180 ? short.slice(0, 179).join('') + '…' : body) || '📷' };
   const o = { url: `/#chat/${ch.slug}`, tag: `chat-${ch.id}` };
   notify(mentioned, 'mentions', 'mention', p, o);
   const optedIn = db.prepare("SELECT id, notify FROM users WHERE status = 'active'").all()

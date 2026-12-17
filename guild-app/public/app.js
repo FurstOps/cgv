@@ -861,6 +861,44 @@ function catalogView(members) {
 }
 
 // ---------- chat ----------
+const MSG_MAX = 4000;
+// Long messages are folded after a few lines so one wall of text doesn't push the whole chat away.
+function msgBody(text) {
+  const p = h('p', { class: 'msg-body' }, text);
+  if (text.length < 500 && text.split('\n').length <= 8) return p;
+  p.classList.add('folded');
+  const more = h('button', { class: 'link more', type: 'button', onclick: () => {
+    const open = p.classList.toggle('folded');
+    more.textContent = t(open ? 'show_more' : 'show_less');
+  } }, t('show_more'));
+  return [p, more];
+}
+// A small emoji panel: phones have their own emoji keyboard, PCs often don't.
+const EMOJI = {
+  recent: [],
+  smileys: '😀 😁 😂 🤣 😅 😊 😉 😍 😘 😎 🤩 🥳 🤔 🤨 😐 🙄 😏 😴 😮 😱 😭 😢 😡 🤬 🤯 🥶 🥵 🤡 💀 👻 😈 🤖 👽 🙈 🙉 🙊'.split(' '),
+  gestures: '👍 👎 👌 ✌️ 🤞 🤝 👏 🙌 🙏 💪 👋 🫡 👀 🫶 ✋ 👊 🤙 ☝️ 👉 👈'.split(' '),
+  battle: '⚔️ 🗡️ 🛡️ 🏹 💣 💥 🔥 ⚡ 💫 ✨ 🚀 ✈️ 🛸 🎯 🏆 🥇 🥈 🥉 🎖️ 👑 💎 💰 🪙 🎁 📦 ⏰ ⏳ 🔔 📢 🚨 🆘 ✅ ❌ ⚠️ ❓ ❗ 💯 🆙'.split(' '),
+  hearts: '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 🎉 🎊 🍻 🍺 ☕ 🍕 🌙 ☀️ 🌍 🪐 ⭐ 🌟 🌈'.split(' '),
+  flags: '🇫🇷 🇧🇪 🇨🇭 🇨🇦 🇬🇧 🇺🇸 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺 🇺🇦 🇵🇱 🇹🇷 🇻🇳 🇮🇩 🇵🇭 🇹🇭 🇯🇵 🇰🇷 🇨🇳 🇹🇼 🇲🇦 🇩🇿'.split(' '),
+};
+function emojiPicker(onPick) {
+  const recent = () => JSON.parse(localStorage.recentEmoji || '[]');
+  const grid = h('div', { class: 'emoji-grid' });
+  const fill = (cat) => {
+    const list = cat === 'recent' ? recent() : EMOJI[cat];
+    grid.replaceChildren(...(list.length ? list.map((e) => h('button', { type: 'button', class: 'emoji', onclick: () => {
+      localStorage.recentEmoji = JSON.stringify([e, ...recent().filter((x) => x !== e)].slice(0, 24));
+      onPick(e);
+    } }, e)) : [h('p', { class: 'empty' }, t('emoji_none'))]));
+    for (const b of tabs.children) b.classList.toggle('on', b.dataset.cat === cat);
+  };
+  const tabs = h('div', { class: 'emoji-tabs' }, Object.keys(EMOJI).map((cat) =>
+    h('button', { type: 'button', 'data-cat': cat, title: t(`emoji_${cat}`), 'aria-label': t(`emoji_${cat}`), onclick: () => fill(cat) },
+      { recent: '🕘', smileys: '😀', gestures: '👍', battle: '⚔️', hearts: '❤️', flags: '🏳️' }[cat])));
+  fill(recent().length ? 'recent' : 'smileys');
+  return h('div', { class: 'emoji-panel', hidden: true }, tabs, grid);
+}
 let $messages, oldestId;
 const chan = () => state.channels.find((c) => c.slug === state.channel) || state.channels[0];
 async function viewChat() {
@@ -869,34 +907,65 @@ async function viewChat() {
   if (state.tab !== 'chat') return;
   oldestId = messages[0]?.id;
   $messages = h('div', { class: 'messages' });
-  const input = h('textarea', { rows: 1, maxLength: 2000, placeholder: t('message_ph', { name: t(`ch_${ch.slug}`) }), 'aria-label': t('message_ph', { name: t(`ch_${ch.slug}`) }) });
+  const draftKey = `draft:${ch.slug}`;
+  const input = h('textarea', { rows: 2, maxLength: MSG_MAX, placeholder: t('message_ph', { name: t(`ch_${ch.slug}`) }), 'aria-label': t('message_ph', { name: t(`ch_${ch.slug}`) }) });
+  input.value = localStorage[draftKey] || '';
   let pendingImage = null;
   const preview = h('div', { class: 'preview' });
+  const counter = h('span', { class: 'counter', 'aria-live': 'polite' });
+  const composer = h('div', { class: 'composer' });
+  const grow = () => {
+    input.style.height = '';
+    if (!composer.classList.contains('big')) input.style.height = Math.min(input.scrollHeight + 2, innerHeight * .4) + 'px';
+    const left = MSG_MAX - input.value.length;
+    counter.textContent = left < 500 ? String(left) : '';
+    counter.classList.toggle('low', left < 100);
+  };
   const send = act(async () => {
     const body = input.value.trim();
     if (!body && !pendingImage) return;
     let image = null;
     if (pendingImage) image = (await api('POST', '/api/upload', pendingImage)).image;
     await api('POST', `/api/channels/${ch.id}/messages`, { body, image });
-    input.value = ''; pendingImage = null; preview.replaceChildren(); input.style.height = '';
+    input.value = ''; pendingImage = null; preview.replaceChildren(); delete localStorage[draftKey];
+    composer.classList.remove('big'); grow(); picker.hidden = true;
   });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) send(e); });
-  input.addEventListener('input', () => { input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
+  // Desktop: Enter sends, Shift+Enter makes a new line. Phones: Enter is a new line, the button sends.
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.ctrlKey || e.metaKey || (!e.shiftKey && !matchMedia('(pointer: coarse)').matches)) send(e);
+  });
+  input.addEventListener('input', () => { grow(); if (input.value) localStorage[draftKey] = input.value; else delete localStorage[draftKey]; });
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: () => {
     pendingImage = file.files[0] || null;
     preview.replaceChildren(pendingImage ? h('img', { src: URL.createObjectURL(pendingImage), alt: '' }) : '',
       pendingImage ? h('button', { class: 'link', onclick: () => { pendingImage = null; file.value = ''; preview.replaceChildren(); } }, t('cancel')) : '');
   } });
+  const picker = emojiPicker((emo) => {
+    const { selectionStart: a, selectionEnd: b, value } = input;
+    input.value = value.slice(0, a) + emo + value.slice(b);
+    input.selectionStart = input.selectionEnd = a + emo.length;
+    input.dispatchEvent(new Event('input'));
+    if (!matchMedia('(pointer: coarse)').matches) input.focus();
+  });
+  const iconBtn = (label, glyph, onclick) => h('button', { class: 'btn quiet icon-btn', type: 'button', title: label, 'aria-label': label, onclick }, glyph);
+  composer.append(preview, picker,
+    h('div', { class: 'row' },
+      h('div', { class: 'tools' },
+        iconBtn(t('add_image'), '+', () => file.click()), file,
+        iconBtn(t('emoji'), '☺', () => { picker.hidden = !picker.hidden; }),
+        iconBtn(t('expand'), '⤢', () => { composer.classList.toggle('big'); grow(); input.focus(); })),
+      input,
+      h('div', { class: 'tools' }, h('button', { class: 'btn primary', onclick: send }, t('send')), counter)),
+    h('p', { class: 'composer-hint' }, t('composer_hint')));
 
   show(
     h('div', { class: 'channels', role: 'tablist' }, state.channels.map((c) =>
       h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, t(`ch_${c.slug}`)))),
     $messages,
-    h('div', { class: 'composer' }, preview,
-      h('div', { class: 'row' },
-        h('button', { class: 'btn quiet icon-btn', title: t('add_image'), 'aria-label': t('add_image'), onclick: () => file.click() }, '+'), file,
-        input, h('button', { class: 'btn primary', onclick: send }, t('send')))),
+    composer,
   );
+  requestAnimationFrame(grow);
   if (messages.length === 50) $messages.append(h('button', { class: 'link older', onclick: act(loadOlder) }, t('older')));
   if (!messages.length) $messages.append(h('p', { class: 'empty' }, t('no_messages'), ' ', t('mention_tip')));
   let prev = null;
@@ -922,7 +991,7 @@ function messageEl(m, prev) {
   const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}`, 'data-msg': m.id },
     prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
     !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
-    m.body && h('p', { class: 'msg-body' }, m.body),
+    m.body && msgBody(m.body),
     m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
     tr,
     h('div', { class: 'msg-actions' },

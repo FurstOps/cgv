@@ -241,6 +241,11 @@ async function run() {
   const { message } = await mem.ok('POST', `/api/channels/${ch[2].id}/messages`, { body: 'Which wingman for @Trainer build?' });
   await lead.ok('PATCH', '/api/me', { lang: 'fr' });
   assert.equal((await lead.ok('POST', `/api/messages/${message.id}/translate`)).text, '[fr] Which wingman for @Trainer build?');
+  // long, multi-line messages with emoji; the cut at 4000 never splits an emoji in half
+  const long = 'Ligne 1 ⚔️\n'.repeat(300) + 'A' + '🔥'.repeat(1000);
+  const lm = (await mem.ok('POST', `/api/channels/${ch[0].id}/messages`, { body: long })).message;
+  assert.equal(lm.body.length, 3999);
+  assert.ok(lm.body.startsWith('Ligne 1 ⚔️\nLigne 1') && !/[\uD800-\uDBFF]$/.test(lm.body));
   const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0]);
   const { image } = await mem.ok('POST', '/api/upload', png, { 'Content-Type': 'image/png' });
   await mem.refused(400, 'POST', '/api/upload', new TextEncoder().encode('<script>alert(1)</script>'), { 'Content-Type': 'image/png' });
