@@ -17,6 +17,10 @@ const LOOT = {
 };
 const loot = (lang, kind) => LOOT[lang][kind] || LOOT[lang].other;
 
+// Dates in notifications are written in the guild's time zone (GUILD_TZ), with its short name.
+const GUILD_TZ = process.env.GUILD_TZ || 'Europe/Paris';
+const fmt = (ms, lang) => new Date(ms).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: GUILD_TZ, timeZoneName: 'short', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 // Notification texts, per language. Unknown languages fall back to English.
 const T = {
   en: {
@@ -27,7 +31,9 @@ const T = {
     reset: (p) => ['Board reset', `All enemies are down. Round ${p.round} is open: attack again.`],
     war_start: (p) => [`Guild war vs ${p.opponent}`, 'The war board is open. Read the brief and check your targets.'],
     brief: (p) => ['War brief updated', `${p.name} changed the brief. Open the war board.`],
-    bf_start: (p) => [`Battlefield: ${p.title}`, 'The battle board is open. Take a post: attack or defence.'],
+    bf_start: (p) => [`Battlefield: ${p.title}`, `${p.when ? 'Starts ' + fmt(p.when, 'en') + '. ' : ''}Are you in? Answer in the Battle tab.`],
+    bf_nudge: (p) => [`${p.title}: are you in?`, `${p.name} asks who takes part${p.when ? ' (' + fmt(p.when, 'en') + ')' : ''}. Answer in the Battle tab.`],
+    bf_soon: (p) => [`${p.title} in ${p.mins} min`, `${p.yes} confirmed. Get ready and take your post.`],
     bf_brief: (p) => ['Battle plan updated', `${p.name} changed the plan. Open the battle board.`],
     bf_focus: (p) => [`Focus ${p.target}`, `${p.name}: everybody on ${p.target} now.`],
     bf_post: (p) => [p.side === 'defend' ? `Defend ${p.target}` : `Attack ${p.target}`, `${p.name} put you on ${p.target}.`],
@@ -47,7 +53,9 @@ const T = {
     reset: (p) => ['Tableau réinitialisé', `Tous les ennemis sont tombés. Manche ${p.round} ouverte : on peut réattaquer.`],
     war_start: (p) => [`Guerre des guildes contre ${p.opponent}`, 'Le tableau est ouvert. Lis le brief et regarde tes cibles.'],
     brief: (p) => ['Brief de guerre modifié', `${p.name} a modifié le brief. Ouvre le tableau de guerre.`],
-    bf_start: (p) => [`Champ de bataille : ${p.title}`, 'Le tableau de bataille est ouvert. Prends un poste : attaque ou défense.'],
+    bf_start: (p) => [`Champ de bataille : ${p.title}`, `${p.when ? 'Début ' + fmt(p.when, 'fr') + '. ' : ''}Tu participes ? Réponds dans l'onglet Bataille.`],
+    bf_nudge: (p) => [`${p.title} : tu participes ?`, `${p.name} demande qui sera là${p.when ? ' (' + fmt(p.when, 'fr') + ')' : ''}. Réponds dans l'onglet Bataille.`],
+    bf_soon: (p) => [`${p.title} dans ${p.mins} min`, `${p.yes} confirmés. Prépare-toi et prends ton poste.`],
     bf_brief: (p) => ['Plan de bataille modifié', `${p.name} a modifié le plan. Ouvre le tableau.`],
     bf_focus: (p) => [`Focus ${p.target}`, `${p.name} : tout le monde sur ${p.target} maintenant.`],
     bf_post: (p) => [p.side === 'defend' ? `Défends ${p.target}` : `Attaque ${p.target}`, `${p.name} t'a placé sur ${p.target}.`],

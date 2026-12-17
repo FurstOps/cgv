@@ -231,3 +231,7 @@ button.roster-row { cursor: pointer; }
 @keyframes bf-pulse { 50% { box-shadow: 0 0 0 3px var(--crest); } }
 @media (prefers-reduced-motion: reduce) { .objective.alert { animation: none; } }
 .todo-item.ready .btn.danger { background: var(--crest); border-color: var(--crest); color: var(--bone); }
+.rsvp .row { margin-top: .4rem; }
+.rsvp-count { margin: .7rem 0 .3rem; font-weight: 600; }
+.rsvp details p { margin: .35rem 0; }
+.rsvp > .btn.wide { margin-top: .7rem; }

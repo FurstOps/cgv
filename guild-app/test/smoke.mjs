@@ -157,10 +157,23 @@ async function run() {
   assert.equal(battle.my_post, north.id);
   assert.deepEqual(battle.objectives.find((o) => o.id === north.id).members.map((m) => m.username).sort(), ['Trainer', 'Zinc80']);
   await mem.ok('POST', `/api/bf/${battle.id}/unpost`);
-  await lead.ok('POST', '/api/bf', { title: 'Hyper week 2', keep_objectives: true });
+  await lead.ok('POST', '/api/bf', { title: 'Hyper week 2', starts_at: Date.now() + 3 * 3600e3, remind_min: 30 });
   ({ battle } = await mem.ok('GET', '/api/bf'));
-  assert.equal(battle.objectives.length, 3);
-  assert.equal(battle.free.length, 2); // posts start empty each week
+  assert.equal(battle.objectives.length, 0); // the in-game map resets every match
+  assert.equal(battle.free.length, 2);
+  assert.equal(battle.rsvp.none.length, 2);
+  await mem.ok('POST', `/api/bf/${battle.id}/rsvp`, { answer: 'no' });
+  await mem.refused(400, 'POST', `/api/bf/${battle.id}/rsvp`, { answer: 'maybe' });
+  await mem.refused(403, 'POST', `/api/bf/${battle.id}/nudge`);
+  assert.equal((await lead.ok('POST', `/api/bf/${battle.id}/nudge`)).count, 0); // the only one left without an answer is the asker
+  await lead.ok('POST', `/api/bf/${battle.id}/rsvp`, { answer: 'yes' });
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  assert.deepEqual([battle.rsvp.yes.map((m) => m.username), battle.rsvp.no.map((m) => m.username), battle.rsvp.none.length, battle.rsvp.mine], [['Trainer'], ['Zinc80'], 0, 'no']);
+  assert.equal(battle.free.length, 1); // members who are out are not listed to place
+  assert.equal(battle.reminded_at, null);
+  await lead.ok('PATCH', `/api/bf/${battle.id}`, { starts_at: Date.now() + 20 * 60e3 }); // now inside the 30 min window
+  ({ battle } = await mem.ok('GET', '/api/bf'));
+  assert.ok(battle.reminded_at > 0);
 
   // chat, translation, screenshots
   const ch = (await mem.ok('GET', '/api/me')).channels;
