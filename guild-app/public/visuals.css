@@ -320,3 +320,11 @@ details.fp-fs { padding-bottom: .6rem; }
 .pic-grade { position: absolute; top: 2px; right: 2px; z-index: 1; padding: 0 3px; border-radius: 3px; font: 800 .58rem/1.35 var(--body);
   letter-spacing: .02em; color: #fff; background: var(--rar); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); text-shadow: 0 1px 1px rgba(0, 0, 0, .6); pointer-events: none; }
 .pic-l .pic-grade, .pic-m .pic-grade, .pic-wide .pic-grade { font-size: .68rem; top: 4px; right: 4px; }
+/* centred like the game, also on wide screens (Fred, 18/12/2026) */
+.fp { max-width: 440px; margin-left: auto; margin-right: auto; }
+.fp-ship { grid-template-columns: auto auto auto; justify-content: center; column-gap: 1.1rem; }
+.fp-col, .fp-col:last-child { align-items: center; }
+.fp-row { grid-template-columns: repeat(4, minmax(0, 76px)); justify-content: center; column-gap: clamp(.25rem, 2vw, .7rem); }
+.fp-tile { justify-self: center; }
+.fp-box > img, .fp-box > .pic, .fp-box > .fp-trio { margin: auto; }
+.fp-stats { max-width: 420px; margin: 0 auto; }
