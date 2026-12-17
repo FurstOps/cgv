@@ -2,6 +2,8 @@
 // Names stay as the game shows them, so members can match them to their screen.
 // Rarity follows the colour of the card frame in the game, best first.
 export const RARITIES = ['red', 'orange', 'purple', 'blue', 'green'];
+// Grades by frame colour (Fred, 17/12/2026): the same for sentinels and everything else in the game.
+export const GRADES = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N', green: 'G' };
 
 const list = (rarity, names) => names.map((name) => ({ name, rarity }));
 
@@ -39,14 +41,14 @@ export const PILOTS = [
     'Axel', 'Hades', 'Hayley', 'Flore', "Diarmaid O'Duibhne", 'Indra', 'Pudge', 'Eir', 'Ariane', 'Pandore', 'Hélène', 'Baldr',
     'Kaguya-Hime', 'Achille', 'Juliette', 'Cuchulain',
   ]),
-];
+].map((x) => ({ ...x, grade: GRADES[x.rarity] }));
 
 // Drones: the "Illustré" screen (27/27).
 export const DRONES = [
   ...list('orange', ['Dragon', 'Orion', 'Aigle', 'Paon', 'Oiseau de Paradis', 'Grue', 'Sagittaire', 'Lyre', 'Fourneau']),
   ...list('purple', ['Cyclope', 'Hydra', 'Harpies', 'Nāga', 'Licorne', 'Méduse', 'Liche', 'Cerbère', 'Manticore']),
   ...list('blue', ['Chasseur', 'Messager', 'Éclaireur', 'Sentinelle', 'Garde', 'Chevalier', 'Gladiateur', 'Rôdeur', 'Ninja']),
-];
+].map((x) => ({ ...x, grade: GRADES[x.rarity] }));
 
 // Sentinel combinations: owning every sentinel of a combination turns its bonus on.
 // stat is a key of the i18n "stat_*" labels; value is what the game adds.
@@ -62,8 +64,7 @@ export const COMBOS = [
   { name: "Ouverture d'Oméga", stat: 'pvp_dmg', value: '+3%', sentinels: ['Griffes Fendes', 'Raid', 'Armure Lourde', 'Plume Rapide'] },
 ];
 
-// Sentinel grades by frame colour (Fred, 17/12/2026).
-const SENTINEL_GRADES = { red: 'SSR', orange: 'SR', purple: 'R', blue: 'N', green: 'G' };
+const SENTINEL_GRADES = GRADES;
 
 // Sentinels: every one that appears in a combination.
 export const SENTINELS = [
@@ -148,7 +149,7 @@ export const MECHA_SOULS = [
   soul('Boule de Feu', 'green', 'Analyse Tactique', ['phys_def', 'heal_boost', 'counter', 'crit_res'],
     'At the start of the fight: +20.1% damage against bosses until the end of the fight.',
     'Au début du combat : +20,1 % de bonus aux dégâts contre les boss, jusqu’à la fin du combat.'),
-];
+].map((x) => ({ ...x, grade: GRADES[x.rarity] }));
 
 export const rarityOf = (kind, name) =>
   ({ fighter: FIGHTERS, skin: SKINS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;

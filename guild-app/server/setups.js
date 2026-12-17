@@ -110,6 +110,28 @@ export function mountSetups(app, { active, broadcast, str, fail, nameKey, parseP
       }
       setSetting(`setups_panel_seeded:${key}`, '1');
     }
+    // v3 (18/12/2026): XFRESS's formations on the NAS came out with formations 2-3 missing and set, gems and
+    // attacks at 0. Put back what is missing from his screenshots, once, keeping everything he did fill in.
+    for (const u of db.prepare("SELECT id, username FROM users WHERE status = 'active'").all()) {
+      const key = nameKey(u.username);
+      if (!SEED_DATA[key] || getSetting(`setups_panel_filled:${key}`)) continue;
+      for (const [slot, seed] of Object.entries(SEED_DATA[key])) {
+        const base = SEED[key].find((x) => x.slot === Number(slot));
+        const row = db.prepare('SELECT * FROM setups WHERE user_id = ? AND slot = ?').get(u.id, Number(slot));
+        const d = fillMissing(row ? dataOf(row) : cleanData({}), cleanData(seed));
+        const name = row?.name || base.name, power = row?.power || base.power;
+        const note = row ? row.note : (base.note.startsWith('Selected in game') ? 'Selected in game.' : '');
+        upsert.run(u.id, Number(slot), name, power, equipmentText(d), d.fighter, d.skin, d.pilot, firstName(d.drones), d.sentinel.name, firstName(d.mecha), note, now());
+        db.prepare('UPDATE setups SET data = ? WHERE user_id = ? AND slot = ?').run(JSON.stringify(d), u.id, Number(slot));
+      }
+      setSetting(`setups_panel_filled:${key}`, '1');
+    }
+  }
+  // Keeps every value already set; takes the seed's where the value is empty or 0.
+  function fillMissing(have, seed) {
+    if (Array.isArray(seed)) return seed.map((x, i) => fillMissing(have?.[i], x));
+    if (seed && typeof seed === 'object') return Object.fromEntries(Object.keys(seed).map((k) => [k, fillMissing(have?.[k], seed[k])]));
+    return have || seed;
   }
 
   app.get('/api/setups', active, (req, res) => {
