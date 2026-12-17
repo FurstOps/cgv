@@ -9,6 +9,7 @@ import { translate, translateEnabled } from './translate.js';
 import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
 import { mountPlanets } from './planets.js';
+import { mountWarPlan, MAX_FIGHTERS } from './warplan.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
@@ -218,6 +219,9 @@ const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin'];
 app.patch('/api/me', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(b.lang, req.user.id);
+  if (typeof b.tz === 'string' && b.tz.length <= 64) {
+    try { new Intl.DateTimeFormat('en', { timeZone: b.tz }); db.prepare('UPDATE users SET tz = ? WHERE id = ?').run(b.tz, req.user.id); } catch { fail(400, 'bad_request'); }
+  }
   if (typeof b.auto_translate === 'boolean') db.prepare('UPDATE users SET auto_translate = ? WHERE id = ?').run(b.auto_translate ? 1 : 0, req.user.id);
   if (b.notify && typeof b.notify === 'object') {
     const clean = {};
@@ -624,6 +628,7 @@ app.post('/api/help/:id/close', active, (req, res) => {
 });
 
 // ---------- guild war ----------
+const warPlan = mountWarPlan(app, { active, officer, isOfficer, broadcast, fail, nameKey });
 const activeWar = () => db.prepare("SELECT * FROM wars WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
 const warById = (id) => db.prepare("SELECT * FROM wars WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
 
@@ -635,7 +640,7 @@ app.get('/api/war', active, (req, res) => {
      LEFT JOIN users b ON b.id = e.breaker_id LEFT JOIN users f ON f.id = e.finisher_id
      WHERE e.war_id = ? ORDER BY e.power DESC, e.id`
   ).all(war.id);
-  res.json({ war: { ...war, enemies } });
+  res.json({ war: { ...war, enemies, plan: warPlan.plan(war.id) } });
 });
 
 app.post('/api/war', officer, (req, res) => {
@@ -674,6 +679,9 @@ app.post('/api/war/:id/enemies', officer, (req, res) => {
   // One enemy per line: a name, optionally followed by a power ("BoyPho 7.88M").
   const lines = String(req.body?.text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40);
   if (!lines.length) fail(400, 'empty_list');
+  // A guild has 20 fighters at most, and the server matches us with a guild of the same size.
+  const have = db.prepare('SELECT COUNT(*) AS n FROM enemies WHERE war_id = ?').get(war.id).n;
+  if (have + lines.length > MAX_FIGHTERS) fail(400, 'too_many_enemies');
   const ins = db.prepare('INSERT INTO enemies (war_id, name, power) VALUES (?, ?, ?)');
   tx(() => {
     for (const line of lines) {

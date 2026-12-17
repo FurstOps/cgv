@@ -74,6 +74,14 @@ const en = {
   bf_add_ph_attack: 'e.g.\nNorth fortress\nEnemy base 3', bf_add_ph_defend: 'e.g.\nOur home base\nCentral tower',
   bf_side: 'Type', bf_side_attack: 'Target to attack', bf_side_defend: 'Position to hold', bf_note_ph: 'e.g. strong defenders, go 3 at once',
   bf_delete_confirm: 'Delete {name}? The members posted there lose their post.',
+  // war plan
+  wb_title: 'Attack plan', wb_reset: 'New attacks at {time} (in {left})', do_attack: 'Attack {name}', attack_done: 'Done',
+  wb_help_officer: 'Slide your finger from one of our fighters to an enemy to give them that target. {max} attacks a day each. Tap a fighter to see their list.',
+  wb_help: 'Your targets are the lines leaving your fighter. Tap another fighter to see theirs.',
+  wb_attacks_used: '{n}/{max} attacks', wb_added: '{name}: target added ({left} left today)', wb_done: 'Done', wb_done_n: 'done',
+  wb_planned: 'attacks planned', wb_none: 'No target for today yet.', wb_none_officer: 'No target yet: draw a line from this fighter to an enemy.',
+  wb_no_roster: 'Our side is the in-game list of the Guild tab: fill it in first.', wb_no_enemies: 'Add the enemies first (button at the bottom).',
+  wb_clear: "Clear today's planned lines", wb_clear_confirm: 'Remove every planned attack of today? Attacks marked done stay.',
   // planet war
   bf_sub_field: 'Hyper Battlefield', pw_title: 'Planet War', you: 'You',
   pw_none: 'No Planet War on the board.', pw_none_officer: 'Open it when the event starts: members then declare their planets and get reminders.',
@@ -175,6 +183,7 @@ const en = {
   e_bad_image: 'Use a PNG, JPEG or WebP image.', e_too_large: 'The image is too large (6 MB max).',
   e_transfer_first: 'Hand over leadership before leaving.', e_bad_password: 'The current password is wrong.',
   e_bad_time: 'Pick a time in the future.', e_empty_list: 'Enter at least one line.', e_not_defended: 'Only a position to hold can sound the alarm.', e_network: 'No connection to the server.',
+  e_attacks_used: 'This fighter has used the 8 attacks of the day.', e_too_many_enemies: 'A guild has 20 fighters at most.',
   e_already_in_roster: 'This name is already on the roster.', e_bad_number: 'Check the level and the power.',
   // builds
   formations: 'Formations', catalog: 'Game catalog', formation_n: 'Formation {n}', formation_empty: 'Formation {n}: empty', add: 'Add',
@@ -267,6 +276,14 @@ const fr = {
   bf_add_ph_attack: 'ex.\nForteresse nord\nBase ennemie 3', bf_add_ph_defend: 'ex.\nNotre base\nTour centrale',
   bf_side: 'Type', bf_side_attack: 'Cible à attaquer', bf_side_defend: 'Position à tenir', bf_note_ph: 'ex. défense solide, y aller à 3',
   bf_delete_confirm: 'Supprimer {name} ? Les membres postés dessus perdent leur poste.',
+  // plan d'attaque
+  wb_title: "Plan d'attaque", wb_reset: 'Nouvelles attaques à {time} (dans {left})', do_attack: 'Attaquer {name}', attack_done: 'Fait',
+  wb_help_officer: "Glisse le doigt d'un de nos chasseurs vers un ennemi pour lui donner cette cible. {max} attaques par jour chacun. Touche un chasseur pour voir sa liste.",
+  wb_help: "Tes cibles sont les traits qui partent de ton chasseur. Touche un autre chasseur pour voir les siennes.",
+  wb_attacks_used: '{n}/{max} attaques', wb_added: "{name} : cible ajoutée (encore {left} aujourd'hui)", wb_done: 'Fait', wb_done_n: 'faites',
+  wb_planned: 'attaques prévues', wb_none: "Pas encore de cible aujourd'hui.", wb_none_officer: 'Pas encore de cible : trace un trait de ce chasseur vers un ennemi.',
+  wb_no_roster: "Notre camp, c'est la liste en jeu de l'onglet Guilde : remplis-la d'abord.", wb_no_enemies: "Ajoute d'abord les ennemis (bouton en bas).",
+  wb_clear: 'Effacer les traits prévus du jour', wb_clear_confirm: "Supprimer toutes les attaques prévues aujourd'hui ? Celles marquées faites restent.",
   // guerre des planètes
   bf_sub_field: 'Champ de Bataille', pw_title: 'Guerre des Planètes', you: 'Toi',
   pw_none: 'Pas de Guerre des Planètes au tableau.', pw_none_officer: "Ouvre-la au début de l'événement : les membres signalent leurs planètes et reçoivent des rappels.",
@@ -364,6 +381,7 @@ const fr = {
   e_bad_image: 'Utilise une image PNG, JPEG ou WebP.', e_too_large: "L'image est trop lourde (6 Mo max).",
   e_transfer_first: 'Transmets le rôle de chef avant de partir.', e_bad_password: 'Le mot de passe actuel est incorrect.',
   e_bad_time: 'Choisis une date à venir.', e_empty_list: 'Saisis au moins une ligne.', e_not_defended: 'Seule une position à tenir peut donner l’alerte.', e_network: 'Pas de connexion au serveur.',
+  e_attacks_used: 'Ce chasseur a déjà ses 8 attaques du jour.', e_too_many_enemies: 'Une guilde compte 20 chasseurs au maximum.',
   e_already_in_roster: 'Ce nom est déjà dans la liste.', e_bad_number: 'Vérifie le niveau et la puissance.',
   formations: 'Formations', catalog: 'Catalogue du jeu', formation_n: 'Formation {n}', formation_empty: 'Formation {n} : vide', add: 'Ajouter',
   my_formations: 'Tes formations', formations_hint: 'Recopie-les depuis Formation dans le jeu. Les officiers s’en servent pour préparer guerres et batailles.',
