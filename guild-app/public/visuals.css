@@ -187,3 +187,45 @@
 .msg > .day { grid-column: 1 / -1; }
 .msg > .avatar { grid-column: 1; grid-row: span 3; align-self: start; margin-top: .15rem; }
 .channels a { display: inline-flex; align-items: center; gap: .35rem; }
+
+/* ---------- war plan: the two formations, lines drawn with a finger ---------- */
+.wb-wrap { margin: 1.2rem 0; }
+.wb-help { font-size: .85rem; margin: .3rem 0 .6rem; }
+.wb { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  background: linear-gradient(to bottom, rgba(40, 10, 18, .55), rgba(9, 20, 36, .9) 42%, rgba(9, 20, 36, .9) 58%, rgba(8, 26, 52, .6));
+  border: 1px solid var(--frame); border-radius: 10px; padding: .5rem .25rem; overflow: hidden; }
+.wb-side { display: flex; flex-direction: column; gap: .35rem; }
+.wb-row { display: flex; justify-content: center; }           /* a short last row is centred: offset by half a slot */
+.wb-cell { position: relative; z-index: 1; width: 20%; min-width: 0; display: flex; flex-direction: column; align-items: center;
+  gap: 1px; padding: .3rem .1rem; border-radius: 8px; text-align: center; transition: background .12s, box-shadow .12s; }
+.wb-cell.grab { touch-action: none; cursor: crosshair; }
+.wb-cell b { font-size: .68rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-cell small { font-size: .62rem; color: var(--haze); }
+.wb-enemy b { color: #ffb3b3; }
+.wb-enemy.defeated { opacity: .45; }
+.wb-ours b { color: #b9dcff; }
+.wb-ours.me b { color: var(--signal); }
+.wb-ours.sel { background: rgba(63, 227, 236, .14); box-shadow: inset 0 0 0 1px rgba(63, 227, 236, .6); }
+.wb-ours.full .wb-ammo i.on { background: var(--bad, #ff5b5b); }
+.wb-cell.hover { background: rgba(247, 207, 79, .22); box-shadow: inset 0 0 0 2px var(--signal); }
+.wb-count { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: .62rem; font-weight: 700;
+  color: #1a1200; background: var(--signal); border-radius: 8px; padding: 0 .3rem; }
+.wb-ammo { display: flex; gap: 2px; margin-top: 2px; }
+.wb-ammo i { width: 5px; height: 5px; border-radius: 50%; background: rgba(147, 182, 214, .25); }
+.wb-ammo i.on { background: var(--signal); }
+.wb-space { position: relative; z-index: 1; margin: .6rem 0; height: 2.2rem; display: grid; place-items: center;
+  border-block: 2px solid rgba(54, 169, 255, .45);
+  background: radial-gradient(circle at 25% 140%, #2a4f9a 0 35%, transparent 36%), radial-gradient(circle at 80% 30%, #1d4a5a 0 5%, transparent 6%), #02050c; }
+.wb-space span { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--cyan); opacity: .8; }
+.wb-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+.wb-line { stroke: var(--signal); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 6 5; filter: drop-shadow(0 0 3px rgba(247, 207, 79, .7)); fill: var(--signal); }
+.wb-line.done { stroke: var(--clear); fill: var(--clear); stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(69, 224, 138, .6)); }
+.wb-line.dim { opacity: .18; filter: none; }
+.wb-line.drawing { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
+.wb-times { fill: #fff; font-size: 11px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+.wb-list { margin-top: .7rem; padding: .6rem; border-radius: 10px; background: var(--deck); border: 1px solid var(--frame); display: grid; gap: .4rem; }
+.wb-attack { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; border-radius: 8px; background: rgba(6, 18, 34, .7); border-left: 3px solid var(--signal); }
+.wb-attack.done { border-left-color: var(--clear); opacity: .75; }
+.wb-attack .btn { padding: .3rem .6rem; }
+.wb-n { width: 1.4rem; height: 1.4rem; display: grid; place-items: center; border-radius: 50%; background: rgba(247, 207, 79, .2); font-size: .75rem; font-weight: 700; }
+.wb-attack.done .wb-n { background: rgba(69, 224, 138, .25); }

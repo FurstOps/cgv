@@ -17,9 +17,9 @@ const LOOT = {
 };
 const loot = (lang, kind) => LOOT[lang][kind] || LOOT[lang].other;
 
-// Dates in notifications are written in the guild's time zone (GUILD_TZ), with its short name.
+// Dates in notifications are written in each member's own time zone (sent by their phone), else GUILD_TZ.
 const GUILD_TZ = process.env.GUILD_TZ || 'Europe/Paris';
-const fmt = (ms, lang) => new Date(ms).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: GUILD_TZ, timeZoneName: 'short', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmt = (ms, lang, tz) => new Date(ms).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: tz || GUILD_TZ, timeZoneName: 'short', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 // Notification texts, per language. Unknown languages fall back to English.
 const T = {
@@ -27,12 +27,13 @@ const T = {
     help: (p) => [`${p.name} needs help`, `${loot('en', p.kind)}, level ${p.level}${p.note ? ' · ' + p.note : ''}. Open to join the transport.`],
     help_join: (p) => [`${p.name} is coming`, `${p.count}/3 helpers on your ${loot('en', p.kind)} (level ${p.level}).`],
     assigned: (p) => [`War target: ${p.enemy}`, p.role === 'breaker' ? 'You are assigned to drop the defensive item.' : 'You are assigned to finish this enemy.'],
+    plan: (p) => [`War targets: ${p.targets}`, `${p.name} planned ${p.n}/${p.max} of your attacks today. Open the war board.`],
     item_down: (p) => [`${p.enemy}: item down`, `${p.name} dropped the item. Your turn to finish.`],
     reset: (p) => ['Board reset', `All enemies are down. Round ${p.round} is open: attack again.`],
     war_start: (p) => [`Guild war vs ${p.opponent}`, 'The war board is open. Read the brief and check your targets.'],
     brief: (p) => ['War brief updated', `${p.name} changed the brief. Open the war board.`],
-    bf_start: (p) => [`Battlefield: ${p.title}`, `${p.when ? 'Starts ' + fmt(p.when, 'en') + '. ' : ''}Are you in? Answer in the Battle tab.`],
-    bf_nudge: (p) => [`${p.title}: are you in?`, `${p.name} asks who takes part${p.when ? ' (' + fmt(p.when, 'en') + ')' : ''}. Answer in the Battle tab.`],
+    bf_start: (p) => [`Battlefield: ${p.title}`, `${p.when ? 'Starts ' + fmt(p.when, 'en', p.tz) + '. ' : ''}Are you in? Answer in the Battle tab.`],
+    bf_nudge: (p) => [`${p.title}: are you in?`, `${p.name} asks who takes part${p.when ? ' (' + fmt(p.when, 'en', p.tz) + ')' : ''}. Answer in the Battle tab.`],
     bf_soon: (p) => [`${p.title} in ${p.mins} min`, `${p.yes} confirmed. Get ready and take your post.`],
     bf_brief: (p) => ['Battle plan updated', `${p.name} changed the plan. Open the battle board.`],
     bf_focus: (p) => [`Focus ${p.target}`, `${p.name}: everybody on ${p.target} now.`],
@@ -56,12 +57,13 @@ const T = {
     help: (p) => [`${p.name} a besoin d'aide`, `${loot('fr', p.kind)}, niveau ${p.level}${p.note ? ' · ' + p.note : ''}. Ouvre pour rejoindre le transport.`],
     help_join: (p) => [`${p.name} arrive`, `${p.count}/3 renforts sur tes ${loot('fr', p.kind)} (niveau ${p.level}).`],
     assigned: (p) => [`Cible de guerre : ${p.enemy}`, p.role === 'breaker' ? "Tu dois faire tomber l'objet défensif." : 'Tu dois achever cet ennemi.'],
+    plan: (p) => [`Cibles de guerre : ${p.targets}`, `${p.name} a prévu ${p.n}/${p.max} de tes attaques du jour. Ouvre le tableau de guerre.`],
     item_down: (p) => [`${p.enemy} : objet tombé`, `${p.name} a fait tomber l'objet. À toi d'achever.`],
     reset: (p) => ['Tableau réinitialisé', `Tous les ennemis sont tombés. Manche ${p.round} ouverte : on peut réattaquer.`],
     war_start: (p) => [`Guerre des guildes contre ${p.opponent}`, 'Le tableau est ouvert. Lis le brief et regarde tes cibles.'],
     brief: (p) => ['Brief de guerre modifié', `${p.name} a modifié le brief. Ouvre le tableau de guerre.`],
-    bf_start: (p) => [`Champ de bataille : ${p.title}`, `${p.when ? 'Début ' + fmt(p.when, 'fr') + '. ' : ''}Tu participes ? Réponds dans l'onglet Bataille.`],
-    bf_nudge: (p) => [`${p.title} : tu participes ?`, `${p.name} demande qui sera là${p.when ? ' (' + fmt(p.when, 'fr') + ')' : ''}. Réponds dans l'onglet Bataille.`],
+    bf_start: (p) => [`Champ de bataille : ${p.title}`, `${p.when ? 'Début ' + fmt(p.when, 'fr', p.tz) + '. ' : ''}Tu participes ? Réponds dans l'onglet Bataille.`],
+    bf_nudge: (p) => [`${p.title} : tu participes ?`, `${p.name} demande qui sera là${p.when ? ' (' + fmt(p.when, 'fr', p.tz) + ')' : ''}. Réponds dans l'onglet Bataille.`],
     bf_soon: (p) => [`${p.title} dans ${p.mins} min`, `${p.yes} confirmés. Prépare-toi et prends ton poste.`],
     bf_brief: (p) => ['Plan de bataille modifié', `${p.name} a modifié le plan. Ouvre le tableau.`],
     bf_focus: (p) => [`Focus ${p.target}`, `${p.name} : tout le monde sur ${p.target} maintenant.`],
@@ -94,7 +96,7 @@ const delSub = db.prepare('DELETE FROM push_subs WHERE id = ?');
 export async function notify(userIds, category, kind, params = {}, opts = {}) {
   if (!userIds.length) return 0;
   const rows = db.prepare(
-    `SELECT s.id, s.endpoint, s.p256dh, s.auth, u.lang, u.notify FROM push_subs s
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth, u.lang, u.tz, u.notify FROM push_subs s
      JOIN users u ON u.id = s.user_id
      WHERE u.status = 'active' AND s.user_id IN (${userIds.map(() => '?').join(',')})`
   ).all(...userIds);
@@ -102,7 +104,7 @@ export async function notify(userIds, category, kind, params = {}, opts = {}) {
   await Promise.all(rows.map(async (r) => {
     const prefs = JSON.parse(r.notify || '{}');
     if (prefs[category] === false) return;
-    const [title, body] = opts.raw || (T[r.lang]?.[kind] || T.en[kind])(params);
+    const [title, body] = opts.raw || (T[r.lang]?.[kind] || T.en[kind])({ ...params, tz: r.tz || null });
     const payload = JSON.stringify({ title, body: String(body).slice(0, 240), tag: opts.tag || kind, url: opts.url || '/' });
     try {
       await webpush.sendNotification(
