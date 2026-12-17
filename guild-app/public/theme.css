@@ -86,6 +86,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: 
 /* Chat */
 .channels { border-bottom-color: var(--rivet); }
 .channels a.on { color: var(--cyan); border-bottom-color: var(--cyan); }
+.subtabs button.on { color: var(--cyan); border-bottom-color: var(--cyan); }
 
 /* Bottom bar: the glowing frame line under the event list. */
 .tabs {

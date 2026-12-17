@@ -1,6 +1,7 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
+import { PILOTS, DRONES, SENTINELS, COMBOS, RARITIES, rarityOf } from './catalog.js';
 
-const TABS = ['help', 'war', 'battle', 'chat', 'guild'];
+const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
 
 // ---------- tiny helpers ----------
 const $app = document.getElementById('app');
@@ -159,6 +160,7 @@ const ICONS = {
   war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   chat: 'M4 5h16v11H9l-5 4V5Z',
   battle: 'M5 21V4m0 0h11l-2 4 2 4H5',
+  builds: 'M12 2.5 10 9l-7 4.5V16l7-2 .6 4.5L8.5 20v1.5h7V20l-2.1-1.5.6-4.5 7 2v-2.5L14 9l-2-6.5Z',
   guild: 'M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.500 8-9V6l-8-3Z',
 };
 const icon = (name) => {
@@ -178,7 +180,7 @@ function renderShell() {
   $app.replaceChildren($view, nav);
   renderTab();
 }
-const badges = { help: false, war: false, battle: false, chat: false, guild: false };
+const badges = { help: false, war: false, battle: false, builds: false, chat: false, guild: false };
 function setBadge(tab, on) {
   badges[tab] = on && state.tab !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
@@ -187,7 +189,7 @@ function renderTab() {
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
   setBadge(state.tab, false);
   $view.className = `view view-${state.tab}`;
-  ({ help: viewHelp, war: viewWar, battle: viewBattle, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+  ({ help: viewHelp, war: viewWar, battle: viewBattle, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
 }
 
 // ---------- live updates ----------
@@ -207,6 +209,7 @@ function connectEvents() {
     if (d.alert) toast(t('bf_alert_toast', { name: d.alert }), true);
     refresh('battle')();
   });
+  events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
   events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); });
   events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
   events.addEventListener('message', (e) => onMessage(JSON.parse(e.data)));
@@ -508,6 +511,118 @@ function openObjectiveSheet(o) {
     field(t('note'), h('input', { name: 'note', value: o.note, maxLength: 120, placeholder: t('bf_note_ph') })),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
     h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => { if (confirm(t('bf_delete_confirm', { name: o.name }))) { await api('DELETE', `/api/objectives/${o.id}`); close(); } }) }, t('delete'))));
+}
+
+// ---------- builds: formations + game catalog ----------
+const CATALOG_KINDS = ['pilots', 'drones', 'sentinels', 'combos'];
+const KIND_OF = { pilots: 'pilot', drones: 'drone', sentinels: 'sentinel' };
+const rarityTag = (kind, name, label = name) => h('span', { class: `rar rar-${rarityOf(kind, name) || 'none'}` }, label);
+const subtabs = (items, current, pick) => h('div', { class: 'subtabs', role: 'tablist' }, items.map(([key, label]) =>
+  h('button', { type: 'button', role: 'tab', class: key === current ? 'on' : null, 'aria-selected': String(key === current), onclick: () => pick(key) }, label)));
+
+async function viewBuilds() {
+  const { members, slots } = await api('GET', '/api/setups');
+  if (state.tab !== 'builds') return;
+  state.buildsView ||= 'setups';
+  state.catalogKind ||= 'pilots';
+  const nav = subtabs([['setups', t('formations')], ['catalog', t('catalog')]], state.buildsView, (v) => { state.buildsView = v; renderTab(); });
+  show(nav, state.buildsView === 'catalog' ? catalogView(members) : setupsView(members, slots));
+}
+
+const setupCard = (s) => h('div', { class: 'setup' },
+  h('div', { class: 'row' }, h('b', { class: 'grow' }, s.name || t('formation_n', { n: s.slot })), s.power ? h('span', { class: 'power' }, fmtPower(s.power)) : null),
+  h('div', { class: 'setup-parts' },
+    s.pilot && rarityTag('pilot', s.pilot, `${t('pilot')} · ${s.pilot}`),
+    s.drone && rarityTag('drone', s.drone, `${t('drone')} · ${s.drone}`),
+    s.sentinel && rarityTag('sentinel', s.sentinel, `${t('sentinel')} · ${s.sentinel}`)),
+  s.equipment && h('p', { class: 'muted' }, s.equipment),
+  s.note && h('p', { class: 'muted' }, s.note));
+
+function setupsView(members, slots) {
+  const mine = members.find((m) => m.id === state.me.id)?.setups || [];
+  const others = members.filter((m) => m.id !== state.me.id);
+  const best = (m) => Math.max(0, ...m.setups.map((s) => s.power));
+  return [
+    h('section', {}, h('h2', {}, t('my_formations')),
+      h('div', { class: 'card list' }, Array.from({ length: slots }, (_, i) => {
+        const s = mine.find((x) => x.slot === i + 1);
+        return h('div', { class: 'row setup-row' },
+          s ? h('div', { class: 'grow' }, setupCard(s)) : h('span', { class: 'grow muted' }, t('formation_empty', { n: i + 1 })),
+          h('button', { class: 'btn', onclick: () => openSetupSheet(i + 1, s) }, s ? t('edit') : t('add')));
+      })),
+      h('p', { class: 'muted' }, t('formations_hint'))),
+    h('section', {}, h('h2', {}, t('guild_formations', { n: others.length })),
+      others.length ? h('div', { class: 'card list' }, others.map((m) => h('details', { class: 'member' },
+        h('summary', {}, h('span', { class: `grow role-${m.role}` }, m.username), h('span', { class: 'power' }, fmtPower(best(m)))),
+        m.setups.map(setupCard))))
+        : h('p', { class: 'empty' }, t('guild_formations_empty'))),
+  ];
+}
+
+function openSetupSheet(slot, s = {}) {
+  const lists = Object.entries({ pilot: PILOTS, drone: DRONES, sentinel: SENTINELS }).map(([kind, items]) =>
+    h('datalist', { id: `dl-${kind}` }, items.map((x) => h('option', { value: x.name }))));
+  const pick = (kind) => field(t(kind), h('input', { name: kind, list: `dl-${kind}`, maxLength: 40, value: s[kind] || '', autocomplete: 'off' }));
+  sheet(t('formation_n', { n: slot }), (close) => h('form', { onsubmit: act(async (e) => {
+    const f = Object.fromEntries(new FormData(e.target));
+    await api('PUT', `/api/setups/${slot}`, { ...f, power: parsePower(f.power) });
+    close(); renderTab();
+  }) },
+    lists,
+    field(t('formation_name'), h('input', { name: 'name', maxLength: 40, value: s.name || '', placeholder: t('formation_name_ph') })),
+    field(t('power'), h('input', { name: 'power', value: s.power || '', placeholder: '54348478', inputMode: 'decimal' })),
+    pick('pilot'), pick('drone'), pick('sentinel'),
+    field(t('equipment'), h('textarea', { name: 'equipment', rows: 2, maxLength: 200, value: s.equipment || '', placeholder: t('equipment_ph') })),
+    field(t('note'), h('textarea', { name: 'note', rows: 2, maxLength: 200, value: s.note || '' })),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
+    s.slot && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+      if (!confirm(t('formation_clear_confirm', { n: slot }))) return;
+      await api('DELETE', `/api/setups/${slot}`); close(); renderTab();
+    }) }, t('formation_clear'))));
+}
+
+function catalogView(members) {
+  // How many members run each pilot / drone / sentinel in at least one formation.
+  const used = { pilot: new Map(), drone: new Map(), sentinel: new Map() };
+  for (const m of members) for (const kind of Object.keys(used)) {
+    for (const name of new Set(m.setups.map((s) => s[kind]).filter(Boolean))) used[kind].set(name, (used[kind].get(name) || 0) + 1);
+  }
+  const kind = state.catalogKind;
+  const nav = subtabs(CATALOG_KINDS.map((k) => [k, t(`cat_${k}`)]), kind, (k) => { state.catalogKind = k; state.catalogQuery = ''; renderTab(); });
+  const $list = h('div', {});
+  const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const fill = () => {
+    const q = norm(state.catalogQuery || '');
+    if (kind === 'combos') {
+      const combos = COMBOS.filter((c) => !q || norm(c.name).includes(q) || c.sentinels.some((x) => norm(x).includes(q)));
+      $list.replaceChildren(
+        h('p', { class: 'muted' }, t('combos_hint')),
+        ...(combos.length ? combos.map((c) => h('article', { class: 'card combo' },
+          h('h3', {}, c.name),
+          h('p', { class: 'combo-bonus' }, `${t(`stat_${c.stat}`)} ${c.value}`),
+          h('div', { class: 'setup-parts' }, c.sentinels.map((x) => rarityTag('sentinel', x)))))
+          : [h('p', { class: 'empty' }, t('catalog_none'))]));
+      return;
+    }
+    const k = KIND_OF[kind];
+    const items = { pilot: PILOTS, drone: DRONES, sentinel: SENTINELS }[k].filter((x) => !q || norm(x.name).includes(q));
+    $list.replaceChildren(...(items.length ? RARITIES.map((r) => {
+      const group = items.filter((x) => x.rarity === r);
+      return group.length && h('section', {},
+        h('h3', { class: `rar-head rar-${r}` }, `${t(`rarity_${r}`)} (${group.length})`),
+        h('div', { class: 'cat-grid' }, group.map((x) => {
+          const n = used[k].get(x.name);
+          return h('div', { class: `cat-item rar-${r}` },
+            h('b', {}, x.name),
+            x.combo && h('small', {}, x.combo),
+            n ? h('small', { class: 'used' }, t('used_by', { n })) : null);
+        })));
+    }).filter(Boolean) : [h('p', { class: 'empty' }, t('catalog_none'))]));
+  };
+  const search = h('input', { type: 'search', class: 'cat-search', placeholder: t('catalog_search'), value: state.catalogQuery || '',
+    oninput: (e) => { state.catalogQuery = e.target.value; fill(); } });
+  fill();
+  return [nav, search, $list];
 }
 
 // ---------- chat ----------

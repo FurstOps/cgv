@@ -8,7 +8,7 @@ export const LANGS = {
 
 const en = {
   // tabs
-  tab_help: 'Help', tab_war: 'War', tab_battle: 'Battle', tab_chat: 'Chat', tab_guild: 'Guild',
+  tab_help: 'Help', tab_war: 'War', tab_battle: 'Battle', tab_builds: 'Builds', tab_chat: 'Chat', tab_guild: 'Guild',
   // sign in
   sign_in: 'Sign in', join: 'Join the guild', create_guild: 'Create the leader account',
   username: 'In-game name', username_hint: 'Use exactly the name you have in Wing Fighter. An officer checks it against the guild roster.',
@@ -113,11 +113,26 @@ const en = {
   e_transfer_first: 'Hand over leadership before leaving.', e_bad_password: 'The current password is wrong.',
   e_bad_time: 'Pick a time in the future.', e_empty_list: 'Enter at least one line.', e_not_defended: 'Only a position to hold can sound the alarm.', e_network: 'No connection to the server.',
   e_already_in_roster: 'This name is already on the roster.', e_bad_number: 'Check the level and the power.',
+  // builds
+  formations: 'Formations', catalog: 'Game catalog', formation_n: 'Formation {n}', formation_empty: 'Formation {n}: empty', add: 'Add',
+  my_formations: 'Your formations', formations_hint: 'Copy them from Formation in the game. Officers use them to plan wars and battles.',
+  guild_formations: 'Guild formations ({n})', guild_formations_empty: 'No other member has entered a formation yet.',
+  pilot: 'Pilot', drone: 'Drone', sentinel: 'Sentinel', formation_name: 'Name', formation_name_ph: 'e.g. PvP, boss',
+  equipment: 'Equipment', equipment_ph: 'e.g. Set Conquérant 5/5, gems 12/12, Ultimate Lv 360',
+  formation_clear: 'Clear this formation', formation_clear_confirm: 'Clear formation {n}?',
+  cat_pilots: 'Pilots', cat_drones: 'Drones', cat_sentinels: 'Sentinels', cat_combos: 'Combinations',
+  catalog_search: 'Search by name', catalog_none: 'Nothing matches.', used_by: 'used by {n}',
+  combos_hint: 'Owning every sentinel of a combination turns its bonus on, even if they are not deployed.',
+  rarity_red: 'Red', rarity_orange: 'Orange', rarity_purple: 'Purple', rarity_blue: 'Blue', rarity_green: 'Green',
+  stat_boss_dmg: 'Damage to bosses', stat_counter: 'Counterattack boost', stat_electric: 'Electric boost', stat_burn: 'Burn boost',
+  stat_crit: 'Critical hit chance', stat_dodge: 'Dodge chance', stat_phys_def: 'Physical defense', stat_energy_def: 'Energy defense',
+  stat_pvp_dmg: 'Damage to players',
+  e_empty_setup: 'Fill in at least one field.', e_bad_slot: 'Pick formation 1, 2 or 3.',
   e_generic: 'That did not work ({code}).',
 };
 
 const fr = {
-  tab_help: 'Aide', tab_war: 'Guerre', tab_battle: 'Bataille', tab_chat: 'Tchat', tab_guild: 'Guilde',
+  tab_help: 'Aide', tab_war: 'Guerre', tab_battle: 'Bataille', tab_builds: 'Configs', tab_chat: 'Tchat', tab_guild: 'Guilde',
   sign_in: 'Se connecter', join: 'Rejoindre la guilde', create_guild: 'Créer le compte du chef',
   username: 'Nom en jeu', username_hint: 'Mets exactement ton nom dans Wing Fighter. Un officier le compare à la liste de la guilde.',
   password: 'Mot de passe', password_hint: 'Au moins 8 caractères.',
@@ -214,6 +229,20 @@ const fr = {
   e_transfer_first: 'Transmets le rôle de chef avant de partir.', e_bad_password: 'Le mot de passe actuel est incorrect.',
   e_bad_time: 'Choisis une date à venir.', e_empty_list: 'Saisis au moins une ligne.', e_not_defended: 'Seule une position à tenir peut donner l’alerte.', e_network: 'Pas de connexion au serveur.',
   e_already_in_roster: 'Ce nom est déjà dans la liste.', e_bad_number: 'Vérifie le niveau et la puissance.',
+  formations: 'Formations', catalog: 'Catalogue du jeu', formation_n: 'Formation {n}', formation_empty: 'Formation {n} : vide', add: 'Ajouter',
+  my_formations: 'Tes formations', formations_hint: 'Recopie-les depuis Formation dans le jeu. Les officiers s’en servent pour préparer guerres et batailles.',
+  guild_formations: 'Formations de la guilde ({n})', guild_formations_empty: "Aucun autre membre n'a encore saisi de formation.",
+  pilot: 'Pilote', drone: 'Drone', sentinel: 'Sentinelle', formation_name: 'Nom', formation_name_ph: 'ex. PvP, boss',
+  equipment: 'Équipement', equipment_ph: 'ex. Set Conquérant 5/5, gemmes 12/12, Ultimate niv. 360',
+  formation_clear: 'Vider cette formation', formation_clear_confirm: 'Vider la formation {n} ?',
+  cat_pilots: 'Pilotes', cat_drones: 'Drones', cat_sentinels: 'Sentinelles', cat_combos: 'Combinaisons',
+  catalog_search: 'Chercher un nom', catalog_none: 'Aucun résultat.', used_by: 'utilisé par {n}',
+  combos_hint: 'Posséder toutes les sentinelles d’une combinaison active son bonus, même sans les déployer.',
+  rarity_red: 'Rouge', rarity_orange: 'Orange', rarity_purple: 'Violet', rarity_blue: 'Bleu', rarity_green: 'Vert',
+  stat_boss_dmg: 'Dégâts infligés au Boss', stat_counter: 'Renforcement de Contre-attaque', stat_electric: 'Renforcement électrique', stat_burn: 'Renforcement de Brûlure',
+  stat_crit: 'Chance de Coup critique', stat_dodge: "Chance d'esquiver", stat_phys_def: 'Défense physique', stat_energy_def: 'Défense énergétique',
+  stat_pvp_dmg: 'Dégâts infligés aux joueurs',
+  e_empty_setup: 'Remplis au moins un champ.', e_bad_slot: 'Choisis la formation 1, 2 ou 3.',
   e_generic: "Ça n'a pas fonctionné ({code}).",
 };
 
