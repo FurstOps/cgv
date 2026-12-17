@@ -1,5 +1,5 @@
 import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
-import { PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
+import { FIGHTERS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, rarityOf } from './catalog.js';
 
 const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
 
@@ -514,9 +514,9 @@ function openObjectiveSheet(o) {
 }
 
 // ---------- builds: formations + game catalog ----------
-const CATALOG_KINDS = ['pilots', 'drones', 'sentinels', 'mecha', 'combos'];
-const KIND_OF = { pilots: 'pilot', drones: 'drone', sentinels: 'sentinel', mecha: 'mecha' };
-const CATALOG = { pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS };
+const CATALOG_KINDS = ['fighters', 'pilots', 'drones', 'sentinels', 'mecha', 'combos'];
+const KIND_OF = { fighters: 'fighter', pilots: 'pilot', drones: 'drone', sentinels: 'sentinel', mecha: 'mecha' };
+const CATALOG = { fighter: FIGHTERS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS };
 const rarityTag = (kind, name, label = name) => h('span', { class: `rar rar-${rarityOf(kind, name) || 'none'}` }, label);
 const subtabs = (items, current, pick) => h('div', { class: 'subtabs', role: 'tablist' }, items.map(([key, label]) =>
   h('button', { type: 'button', role: 'tab', class: key === current ? 'on' : null, 'aria-selected': String(key === current), onclick: () => pick(key) }, label)));
@@ -525,7 +525,7 @@ async function viewBuilds() {
   const { members, slots } = await api('GET', '/api/setups');
   if (state.tab !== 'builds') return;
   state.buildsView ||= 'setups';
-  state.catalogKind ||= 'pilots';
+  state.catalogKind ||= 'fighters';
   const nav = subtabs([['setups', t('formations')], ['catalog', t('catalog')]], state.buildsView, (v) => { state.buildsView = v; renderTab(); });
   show(nav, state.buildsView === 'catalog' ? catalogView(members) : setupsView(members, slots));
 }
@@ -533,6 +533,7 @@ async function viewBuilds() {
 const setupCard = (s) => h('div', { class: 'setup' },
   h('div', { class: 'row' }, h('b', { class: 'grow' }, s.name || t('formation_n', { n: s.slot })), s.power ? h('span', { class: 'power' }, fmtPower(s.power)) : null),
   h('div', { class: 'setup-parts' },
+    s.fighter && rarityTag('fighter', s.fighter, `${t('fighter')} · ${s.fighter}`),
     s.pilot && rarityTag('pilot', s.pilot, `${t('pilot')} · ${s.pilot}`),
     s.drone && rarityTag('drone', s.drone, `${t('drone')} · ${s.drone}`),
     s.sentinel && rarityTag('sentinel', s.sentinel, `${t('sentinel')} · ${s.sentinel}`),
@@ -573,7 +574,7 @@ function openSetupSheet(slot, s = {}) {
     lists,
     field(t('formation_name'), h('input', { name: 'name', maxLength: 40, value: s.name || '', placeholder: t('formation_name_ph') })),
     field(t('power'), h('input', { name: 'power', value: s.power || '', placeholder: '54348478', inputMode: 'decimal' })),
-    pick('pilot'), pick('drone'), pick('sentinel'), pick('mecha'),
+    pick('fighter'), pick('pilot'), pick('drone'), pick('sentinel'), pick('mecha'),
     field(t('equipment'), h('textarea', { name: 'equipment', rows: 2, maxLength: 200, value: s.equipment || '', placeholder: t('equipment_ph') })),
     field(t('note'), h('textarea', { name: 'note', rows: 2, maxLength: 200, value: s.note || '' })),
     h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
@@ -585,7 +586,7 @@ function openSetupSheet(slot, s = {}) {
 
 function catalogView(members) {
   // How many members run each pilot / drone / sentinel in at least one formation.
-  const used = { pilot: new Map(), drone: new Map(), sentinel: new Map(), mecha: new Map() };
+  const used = { fighter: new Map(), pilot: new Map(), drone: new Map(), sentinel: new Map(), mecha: new Map() };
   for (const m of members) for (const kind of Object.keys(used)) {
     for (const name of new Set(m.setups.map((s) => s[kind]).filter(Boolean))) used[kind].set(name, (used[kind].get(name) || 0) + 1);
   }
@@ -622,7 +623,7 @@ function catalogView(members) {
       return;
     }
     const items = CATALOG[k].filter((x) => !q || norm(x.name).includes(q));
-    $list.replaceChildren(...(items.length ? RARITIES.map((r) => {
+    $list.replaceChildren(k === 'fighter' ? h('p', { class: 'muted' }, t('fighters_hint')) : '', ...(items.length ? RARITIES.map((r) => {
       const group = items.filter((x) => x.rarity === r);
       return group.length && h('section', {},
         h('h3', { class: `rar-head rar-${r}` }, `${t(`rarity_${r}`)} (${group.length})`),
@@ -631,6 +632,7 @@ function catalogView(members) {
           return h('div', { class: `cat-item rar-${r}` },
             h('b', {}, x.name),
             x.combo && h('small', {}, x.combo),
+            x.grade && h('small', {}, `${x.grade} · ${t(`dmg_${x.damage}`)}`),
             n ? h('small', { class: 'used' }, t('used_by', { n })) : null);
         })));
     }).filter(Boolean) : [h('p', { class: 'empty' }, t('catalog_none'))]));

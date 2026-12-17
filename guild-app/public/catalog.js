@@ -5,6 +5,14 @@ export const RARITIES = ['red', 'orange', 'purple', 'blue', 'green'];
 
 const list = (rarity, names) => names.map((name) => ({ name, rarity }));
 
+// Fighters: only the 3 SSR fighters most players use (screenshots of 17/12/2026). SSR shows in red in the game.
+// damage is the fighter's damage type: physical or energy.
+export const FIGHTERS = [
+  { name: 'Conquérant', rarity: 'red', grade: 'SSR', damage: 'physical' },
+  { name: 'Destructeur', rarity: 'red', grade: 'SSR', damage: 'energy' },
+  { name: 'Thor', rarity: 'red', grade: 'SSR', damage: 'energy' },
+];
+
 // Pilots: the Recruit screen sorted by quality. Leonalra and Fina Star were not recruited yet on the screenshots.
 export const PILOTS = [
   ...list('red', ['Léna', 'Rosalinde', 'Seraphina', 'Elandir', 'Auraeon', 'Leonalra']),
@@ -123,4 +131,4 @@ export const MECHA_SOULS = [
 ];
 
 export const rarityOf = (kind, name) =>
-  ({ pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;
+  ({ fighter: FIGHTERS, pilot: PILOTS, drone: DRONES, sentinel: SENTINELS, mecha: MECHA_SOULS })[kind]?.find((x) => x.name === name)?.rarity;

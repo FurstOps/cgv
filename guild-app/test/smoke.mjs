@@ -105,10 +105,11 @@ async function run() {
   assert.equal((await deco.ok('GET', '/api/setups')).members[0].setups.length, 2); // not seeded again
   await mem.refused(400, 'PUT', '/api/setups/4', { name: 'x' });
   await mem.refused(400, 'PUT', '/api/setups/1', {});
-  await mem.ok('PUT', '/api/setups/1', { name: 'Main', power: '3,1M', pilot: 'Axel', drone: 'Ninja', sentinel: 'Roc', mecha: 'Libellule' });
+  await mem.ok('PUT', '/api/setups/1', { name: 'Main', power: '3,1M', pilot: 'Axel', drone: 'Ninja', sentinel: 'Roc', mecha: 'Libellule', fighter: 'Thor' });
   ({ members: sm } = await lead.ok('GET', '/api/setups'));
   assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].power, 3100000);
   assert.equal(sm.find((m) => m.username === 'Zinc80').setups[0].mecha, 'Libellule');
+  assert.equal(sm.find((m) => m.username === '⁓XFRΞSS⁓').setups[0].fighter, 'Conquérant');
   assert.equal(sm[0].username, '⁓XFRΞSS⁓'); // sorted by best power
   await lead.ok('POST', `/api/members/${sm[0].id}/remove`); // keep the member counts below unchanged
   assert.equal((await lead.ok('GET', '/api/setups')).members.length, 1);
