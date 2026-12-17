@@ -252,3 +252,6 @@ button.roster-row { cursor: pointer; }
 .cat-item small.used { color: var(--signal); }
 .combo h3 { margin: 0; }
 .combo-bonus { color: var(--cyan, var(--signal)); font-weight: 600; margin: .3rem 0 .2rem; }
+.soul { box-shadow: inset 4px 0 0 var(--rar); }
+.soul h3 { color: var(--rar); margin: 0; }
+.soul p { font-size: .9rem; margin: .25rem 0; }
