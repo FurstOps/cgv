@@ -67,7 +67,9 @@ function sheet(title, build) {
   const dlg = h('dialog', { class: 'sheet' });
   const close = () => { dlg.close(); dlg.remove(); };
   dlg.append(h('h2', {}, title), ...[build(close)].flat());
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  // On phones the tap that opened the sheet can land a moment later on the backdrop: ignore that one.
+  const openedAt = Date.now();
+  dlg.addEventListener('click', (e) => { if (e.target === dlg && Date.now() - openedAt > 500) close(); });
   dlg.addEventListener('cancel', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
@@ -515,7 +517,7 @@ function warBoard(war) {
   });
   board.addEventListener('pointermove', (ev) => {
     if (!drag) return;
-    if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 8) return;
+    if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 14) return; // a finger always wobbles a little
     drag.moved = true;
     clearHover();
     if (mode === 'target') {
@@ -548,7 +550,9 @@ function warBoard(war) {
     clearHover();
     if (ev.type === 'pointercancel') return;
     const ours = !!d.cell.dataset.fighter;
-    if (!d.moved) {
+    // Released on the square it started from: that was a tap, even if the finger slid a bit.
+    const back = cellAt(ev.clientX, ev.clientY, '[data-fighter],[data-enemy]') === d.cell;
+    if (!d.moved || back) {
       // A tap: select a fighter, or type an enemy's power while placing.
       if (ours) { if (mode === 'target') select(Number(d.cell.dataset.fighter)); }
       else if (mode === 'place') openPowerSheet(war, enemies, enemies.findIndex((e) => e.id === Number(d.cell.dataset.enemy)));
