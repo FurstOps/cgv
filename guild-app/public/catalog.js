@@ -79,6 +79,9 @@ export const SENTINELS = [
 // on the screenshots of 17/12/2026; they grow with the soul's level. stats are keys of the i18n "stat_*" labels.
 const soul = (name, rarity, skill, stats, en, fr) => ({ name, rarity, skill, stats, desc: { en, fr } });
 export const MECHA_SOULS = [
+  soul('Empereur Dragon', 'red', 'Tir de Saturation', ['sentinel_weaken', 'crit', 'counter_weaken', 'crit_dmg_red'],
+    '+22% damage bonus against all enemies while their HP is above 60%.',
+    'Augmente le bonus aux dégâts de 22 % contre tous les ennemis lorsque leurs PV sont supérieurs à 60 %.'),
   soul('Coccinelle', 'blue', "Réparation d'Urgence", ['energy_def', 'boss_dmg', 'heal_weaken', 'hit'],
     'The first time HP drops below 30%: restores 15% of max HP (PvP fights only).',
     'Quand les PV tombent pour la première fois sous 30 % : restaure 15 % des PV max (uniquement en combat JcJ).'),

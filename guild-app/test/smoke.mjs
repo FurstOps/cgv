@@ -100,7 +100,7 @@ async function run() {
   ({ members: sm } = await mem.ok('GET', '/api/setups'));
   assert.equal(sm[0].username, '⁓XFRΞSS⁓');
   assert.deepEqual(sm[0].setups.map((s) => [s.slot, s.name, s.power, s.sentinel, s.mecha]),
-    [[1, 'Pour PvP', 53954932, 'Bombardier', 'Esprit Aqueux'], [2, 'PvP critique', 54348478, 'Bombardier', 'Esprit Aqueux'], [3, 'boss', 51443245, 'Plume Rapide', '']]);
+    [[1, 'Pour PvP', 53954932, 'Bombardier', 'Esprit Aqueux'], [2, 'PvP critique', 54348478, 'Bombardier', 'Esprit Aqueux'], [3, 'boss', 51443245, 'Plume Rapide', 'Empereur Dragon']]);
   await deco.ok('DELETE', '/api/setups/3');
   assert.equal((await deco.ok('GET', '/api/setups')).members[0].setups.length, 2); // not seeded again
   await mem.refused(400, 'PUT', '/api/setups/4', { name: 'x' });
