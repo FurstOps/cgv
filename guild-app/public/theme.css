@@ -68,12 +68,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: 
 }
 .view-chat { background: linear-gradient(to bottom, rgba(11, 26, 46, .55), var(--hangar) 160px), url('/art/planet.webp') top right / 220px auto no-repeat; }
 
-/* Help: the call handle in the gold of the hunt banner. */
-.call {
-  background-color: var(--signal);
-  background-image: repeating-linear-gradient(135deg, transparent 0 18px, rgba(11, 26, 46, .08) 18px 36px), linear-gradient(#ffe27a, #f2b92c);
-  box-shadow: 0 0 22px rgba(247, 207, 79, .35);
-}
+/* Help: the call button in the gold of the hunt banner, with its glow. */
+.call { box-shadow: inset 0 2px 0 rgba(255, 255, 255, .7), inset 0 -3px 0 rgba(140, 85, 0, .35), 0 6px 0 #a06a0a, 0 10px 22px rgba(0, 0, 0, .45), 0 0 26px rgba(247, 207, 79, .3); }
 .level { background: linear-gradient(#1f4b7c, #132f52); color: var(--signal); }
 .slot { border-color: var(--rivet); }
 .slot.filled { border-color: var(--clear); color: var(--clear); background: rgba(69, 224, 138, .08); }

@@ -70,8 +70,6 @@
 .slot.filled { justify-content: flex-start; }
 .slot .glyph { opacity: .6; }
 .request-head .ring { margin-left: auto; }
-.call { position: relative; padding-right: 5.5rem; }
-.call-ico { position: absolute; right: 1.2rem; top: 50%; width: 3.4rem; height: 3.4rem; transform: translateY(-50%) rotate(-12deg); color: rgba(11, 26, 46, .55); stroke-width: 2.2; }
 
 /* war */
 .enemy-head { align-items: center; }
