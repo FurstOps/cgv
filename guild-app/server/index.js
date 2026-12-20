@@ -743,7 +743,7 @@ app.post('/api/war', need('war'), (req, res) => {
   // The game matches us with a guild of the same size: open an enemy grid as big as ours, powers to type in.
   addSlots(Number(warId), fighters().length);
   broadcast('war');
-  notify(activeUserIds(req.user.id), 'war', 'war_start', { opponent }, { url: '/#war', tag: 'war' });
+  notify(activeUserIds(req.user.id), 'war', 'war_start', { opponent }, { url: '/#events/war', tag: 'war' });
   res.json({ ok: true });
 });
 
@@ -753,7 +753,7 @@ app.patch('/api/war/:id', need('war'), (req, res) => {
   if (typeof req.body?.brief === 'string') {
     const brief = req.body.brief.trim().slice(0, 4000);
     db.prepare('UPDATE wars SET brief = ? WHERE id = ?').run(brief, war.id);
-    if (brief && brief !== war.brief) notify(activeUserIds(req.user.id), 'war', 'brief', { name: req.user.username }, { url: '/#war', tag: 'war-brief' });
+    if (brief && brief !== war.brief) notify(activeUserIds(req.user.id), 'war', 'brief', { name: req.user.username }, { url: '/#events/war', tag: 'war-brief' });
   }
   broadcast('war');
   res.json({ ok: true });
@@ -792,7 +792,7 @@ app.post('/api/war/:id/enemies', need('war'), (req, res) => {
 function resetBoard(war, exceptId) {
   db.prepare('UPDATE wars SET round = round + 1 WHERE id = ?').run(war.id);
   db.prepare("UPDATE enemies SET state = 'alive', item = 'unknown' WHERE war_id = ?").run(war.id);
-  notify(activeUserIds(exceptId), 'war', 'reset', { round: war.round + 1 }, { urgent: true, url: '/#war', tag: 'war-reset' });
+  notify(activeUserIds(exceptId), 'war', 'reset', { round: war.round + 1 }, { urgent: true, url: '/#events/war', tag: 'war-reset' });
 }
 
 app.patch('/api/enemies/:id', active, (req, res) => {
@@ -823,7 +823,7 @@ app.patch('/api/enemies/:id', active, (req, res) => {
   db.prepare(`UPDATE enemies SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => set[k]), e.id);
 
   const name = enemyLabel({ ...e, ...set });
-  const o = { urgent: true, url: '/#war', tag: `enemy-${e.id}` };
+  const o = { urgent: true, url: '/#events/war', tag: `enemy-${e.id}` };
   for (const [slot, role] of [['breaker_id', 'breaker'], ['finisher_id', 'finisher']]) {
     if (set[slot] && set[slot] !== e[slot] && set[slot] !== me.id) notify([set[slot]], 'war', 'assigned', { enemy: name, role }, o);
   }

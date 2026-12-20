@@ -2,11 +2,13 @@ import { t, setLang, errorText, LANGS, uiLang, BRIEFS, brief } from './i18n.js';
 import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
-const TABS = ['home', 'help', 'war', 'battle', 'builds', 'chat', 'guild'];
+const TABS = ['home', 'help', 'events', 'builds', 'chat', 'guild'];
+// The Events tab holds the three guild events of the game, one sub-tab each.
+const EVENT_VIEWS = ['war', 'field', 'planets'];
 
 // ---------- tiny helpers ----------
 const $app = document.getElementById('app');
-const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'home', channel: 'general', members: [], pushOn: false };
+const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'home', eventsView: 'war', channel: 'general', members: [], pushOn: false };
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -87,7 +89,7 @@ async function boot() {
   state.config = await api('GET', '/api/config');
   document.title = `${state.config.guildShort} Ops`;
   try { await loadMe(); } catch { state.me = null; }
-  const [tab, sub] = location.hash.slice(1).split('/');
+  const [tab, sub] = parseHash();
   if (TABS.includes(tab)) state.tab = tab;
   routeSub(tab, sub);
   render();
@@ -96,10 +98,17 @@ async function boot() {
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { location.hash = e.data.go.replace(/^\/?#?/, ''); } });
   }
 }
-// #chat/war opens a channel, #battle/planets opens the Planet War board.
+// War and Battle now live under Events; old links (#war, #battle, #battle/planets, saved notifications) still land there.
+function parseHash() {
+  const [tab, sub] = location.hash.slice(1).split('/');
+  if (tab === 'war') return ['events', 'war'];
+  if (tab === 'battle') return ['events', sub === 'planets' ? 'planets' : 'field'];
+  return [tab, sub];
+}
+// #chat/war opens a channel, #events/planets opens the Planet War board.
 function routeSub(tab, sub) {
   if (!sub) return;
-  if (tab === 'battle') state.battleView = sub === 'planets' ? 'planets' : 'field';
+  if (tab === 'events') state.eventsView = EVENT_VIEWS.includes(sub) ? sub : 'war';
   else if (tab === 'guild') state.guildView = sub === 'roles' ? 'roles' : 'main';
   else state.channel = sub;
 }
@@ -112,7 +121,7 @@ async function loadMe() {
   if (tz && state.me.status === 'active') api('PATCH', '/api/me', { tz }).catch(() => {});
 }
 window.addEventListener('hashchange', () => {
-  const [tab, sub] = location.hash.slice(1).split('/');
+  const [tab, sub] = parseHash();
   if (!TABS.includes(tab)) return;
   routeSub(tab, sub);
   if (tab !== state.tab || sub) { state.tab = tab; if (state.me?.status === 'active') renderTab(); }
@@ -195,6 +204,7 @@ const ICONS = {
   war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   chat: 'M4 5h16v11H9l-5 4V5Z',
   battle: 'M5 21V4m0 0h11l-2 4 2 4H5',
+  events: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   builds: 'M12 2.5 10 9l-7 4.5V16l7-2 .6 4.5L8.5 20v1.5h7V20l-2.1-1.5.6-4.5 7 2v-2.5L14 9l-2-6.5Z',
   guild: 'M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.500 8-9V6l-8-3Z',
 };
@@ -215,7 +225,7 @@ function renderShell() {
   $app.replaceChildren($view, nav);
   renderTab();
 }
-const badges = { home: false, help: false, war: false, battle: false, builds: false, chat: false, guild: false };
+const badges = { home: false, help: false, events: false, builds: false, chat: false, guild: false };
 function setBadge(tab, on) {
   badges[tab] = on && state.tab !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
@@ -223,8 +233,9 @@ function setBadge(tab, on) {
 function renderTab() {
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
   setBadge(state.tab, false);
-  $view.className = `view view-${state.tab}`;
-  ({ home: viewHome, help: viewHelp, war: viewWar, battle: viewBattle, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+  // Each event keeps its own artwork: war art for the guild war, battle art for the other two.
+  $view.className = `view view-${state.tab}` + (state.tab === 'events' ? ` view-${state.eventsView === 'war' ? 'war' : 'battle'}` : '');
+  ({ home: viewHome, help: viewHelp, events: viewEvents, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
 }
 
 // ---------- live updates ----------
@@ -240,18 +251,18 @@ function connectEvents() {
   events.addEventListener('war', (e) => {
     const d = JSON.parse(e.data);
     if (d.reset) toast(t('board_reset', { n: d.round }));
-    refresh('war')();
+    refresh('events')();
   });
   events.addEventListener('bf', (e) => {
     const d = JSON.parse(e.data);
     if (d.alert) toast(t('bf_alert_toast', { name: d.alert }), true);
-    refresh('battle')();
+    refresh('events')();
   });
   events.addEventListener('pw', (e) => {
     const d = JSON.parse(e.data);
     if (d.lost) toast(t('pw_lost_toast', { name: d.lost, level: d.level }), true);
-    if (state.tab === 'battle' && document.querySelector('dialog[open]')) return;
-    refresh('battle')();
+    if (state.tab === 'events' && document.querySelector('dialog[open]')) return;
+    refresh('events')();
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
   events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
@@ -328,16 +339,16 @@ async function viewHome() {
   // Guild war
   if (warR) {
     const war = warR.war;
-    if (!war) tiles.push(homeTile({ href: '#war', art: 'war', ico: 'sword', title: t('tab_war'), lines: [t('hm_no_war')] }));
+    if (!war) tiles.push(homeTile({ href: '#events/war', art: 'war', ico: 'sword', title: t('tab_war'), lines: [t('hm_no_war')] }));
     else {
       const total = war.enemies.length, down = war.enemies.filter((e) => e.state === 'defeated').length;
       const plan = war.plan;
       const mineF = plan?.fighters.find((f) => f.user_id === me);
       const myAtt = mineF ? plan.attacks.filter((a) => a.roster_id === mineF.id) : [];
       const planned = myAtt.filter((a) => a.status === 'planned').length;
-      if (planned) todo.push([t('hm_todo_attacks', { n: planned }), '#war', 'bad']);
+      if (planned) todo.push([t('hm_todo_attacks', { n: planned }), '#events/war', 'bad']);
       tiles.push(homeTile({
-        href: '#war', art: 'war', ico: 'sword', title: t('tab_war'), tone: planned ? 'bad' : 'cyan',
+        href: '#events/war', art: 'war', ico: 'sword', title: t('tab_war'), tone: planned ? 'bad' : 'cyan',
         big: `${down}/${total}`, label: t('hm_enemies_down'),
         side: total ? meter(down, total, { tone: 'ok', label: t('hm_enemies_down') }) : null,
         lines: [
@@ -352,16 +363,16 @@ async function viewHome() {
   // Hyper Battlefield
   if (bfR) {
     const b = bfR.battle;
-    if (!b) tiles.push(homeTile({ href: '#battle/field', art: 'battle', ico: 'flag', title: t('hm_t_field'), lines: [t('hm_no_battle')] }));
+    if (!b) tiles.push(homeTile({ href: '#events/field', art: 'battle', ico: 'flag', title: t('hm_t_field'), lines: [t('hm_no_battle')] }));
     else {
       const attacked = b.objectives.filter((o) => o.alert_live);
       const answer = b.rsvp.mine;
       const n = b.rsvp.yes.length + b.rsvp.no.length + b.rsvp.none.length;
-      if (attacked.length) todo.push([t('hm_todo_attacked', { name: attacked[0].name }), '#battle/field', 'bad']);
-      if (!answer) todo.push([t('hm_todo_rsvp'), '#battle/field', 'gold']);
+      if (attacked.length) todo.push([t('hm_todo_attacked', { name: attacked[0].name }), '#events/field', 'bad']);
+      if (!answer) todo.push([t('hm_todo_rsvp'), '#events/field', 'gold']);
       const post = b.objectives.find((o) => o.id === b.my_post);
       tiles.push(homeTile({
-        href: '#battle/field', art: 'battle', ico: 'flag', title: t('hm_t_field'),
+        href: '#events/field', art: 'battle', ico: 'flag', title: t('hm_t_field'),
         tone: attacked.length ? 'bad' : !answer ? 'gold' : 'cyan',
         big: b.rsvp.yes.length, label: t('hm_in_battle', { n }),
         side: meter(b.rsvp.yes.length, n || 1, { tone: 'ok' }),
@@ -378,14 +389,14 @@ async function viewHome() {
   // Planet War
   if (pwR) {
     const e = pwR.event;
-    if (!e) tiles.push(homeTile({ href: '#battle/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'), lines: [t('hm_no_pw')] }));
+    if (!e) tiles.push(homeTile({ href: '#events/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'), lines: [t('hm_no_pw')] }));
     else {
       const open = e.losses.filter((l) => !l.retake_by);
       const rank = e.scores.findIndex((s) => s.ours) + 1;
-      if (open.length) todo.push([t('hm_todo_retake', { n: open.length }), '#battle/planets', 'bad']);
-      if (!e.mine) todo.push([t('hm_todo_occupy'), '#battle/planets', 'gold']);
+      if (open.length) todo.push([t('hm_todo_retake', { n: open.length }), '#events/planets', 'bad']);
+      if (!e.mine) todo.push([t('hm_todo_occupy'), '#events/planets', 'gold']);
       tiles.push(homeTile({
-        href: '#battle/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'),
+        href: '#events/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'),
         tone: open.length ? 'bad' : !e.mine ? 'gold' : 'cyan',
         big: e.holding.length, label: t('hm_holding'),
         side: e.mine ? ring(e.mine.started_at, e.mine.ends_at, fmtShort(e.mine.ends_at), { size: 48 }) : planetIcon(1, 42),
@@ -529,11 +540,11 @@ async function loadMembers() {
   state.members = (await api('GET', '/api/members')).members;
   return state.members;
 }
-async function viewWar() {
+async function viewWar(nav) {
   const [{ war }] = await Promise.all([api('GET', '/api/war'), loadMembers()]);
-  if (state.tab !== 'war') return;
+  if (state.tab !== 'events' || state.eventsView !== 'war') return;
   if (!war) {
-    return show(
+    return show(nav,
       h('p', { class: 'empty' }, t('no_war'), can('war') ? ' ' + t('no_war_officer') : ''),
       can('war') && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
         field(t('opponent'), h('input', { name: 'opponent', required: true, maxLength: 60 })),
@@ -593,7 +604,7 @@ async function viewWar() {
       can('war') && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
   );
 
-  show(
+  show(nav,
     h('header', { class: 'war-head' },
       h('p', { class: 'muted' }, t('round_n', { n: war.round })),
       h('h1', {}, t('versus', { name: war.opponent })),
@@ -931,17 +942,16 @@ function nextSaturday() {
   d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || (d < new Date() ? 7 : 0)));
   return d.getTime();
 }
-async function viewBattle() {
-  state.battleView ||= 'field';
-  const nav = subtabs([['field', t('bf_sub_field')], ['planets', t('pw_title')]], state.battleView, (v) => {
-    state.battleView = v; history.replaceState(null, '', v === 'planets' ? '#battle/planets' : '#battle'); renderTab();
+// ---------- events: guild war, hyper battlefield, planet war ----------
+async function viewEvents() {
+  const nav = subtabs(EVENT_VIEWS.map((v) => [v, t(`ev_sub_${v}`)]), state.eventsView, (v) => {
+    state.eventsView = v; history.replaceState(null, '', `#events/${v}`); renderTab();
   });
-  return state.battleView === 'planets' ? viewPlanets(nav) : viewField(nav);
+  return ({ war: viewWar, field: viewField, planets: viewPlanets })[state.eventsView](nav);
 }
 async function viewField(nav) {
   const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), can('battle') ? loadMembers() : null]);
-  if (state.tab !== 'battle') return;
-  if (state.battleView !== 'field') return;
+  if (state.tab !== 'events' || state.eventsView !== 'field') return;
   if (!b) {
     return show(nav,
       h('p', { class: 'empty' }, t('bf_none'), can('battle') ? ' ' + t('bf_none_officer') : ''),
@@ -1100,7 +1110,7 @@ const enemyLabel = (o) => [o.enemy_name, o.enemy_guild && `[${o.enemy_guild}]`].
 
 async function viewPlanets(nav) {
   const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), can('battle') ? loadMembers() : null]);
-  if (state.tab !== 'battle' || state.battleView !== 'planets') return;
+  if (state.tab !== 'events' || state.eventsView !== 'planets') return;
   const officer = can('battle');
   if (!e) {
     return show(nav,

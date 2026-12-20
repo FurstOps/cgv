@@ -59,7 +59,7 @@ export function mountBattlefield(app, { active, officer, isOfficer, broadcast, s
     "SELECT p.user_id FROM bf_posts p JOIN users u ON u.id = p.user_id WHERE p.objective_id = ? AND u.status = 'active'"
   ).all(objId).map((r) => r.user_id);
   const isActiveUser = (id) => !!db.prepare("SELECT 1 FROM users WHERE id = ? AND status = 'active'").get(id);
-  const url = '/#battle';
+  const url = '/#events/field';
   const unanswered = (battleId) => db.prepare(
     "SELECT id FROM users WHERE status = 'active' AND id NOT IN (SELECT user_id FROM bf_rsvp WHERE battle_id = ?)"
   ).all(battleId).map((r) => r.id);
@@ -259,7 +259,7 @@ export function battlefieldTick() {
     const no = new Set(db.prepare("SELECT user_id FROM bf_rsvp WHERE battle_id = ? AND answer = 'no'").all(b.id).map((r) => r.user_id));
     const yes = db.prepare("SELECT COUNT(*) AS n FROM bf_rsvp r JOIN users u ON u.id = r.user_id WHERE r.battle_id = ? AND r.answer = 'yes' AND u.status = 'active'").get(b.id).n;
     const mins = Math.max(1, Math.round((b.starts_at - t) / 60e3));
-    notify(activeUserIds().filter((id) => !no.has(id)), 'war', 'bf_soon', { title: b.title, mins, yes }, { urgent: true, url: '/#battle', tag: 'bf-soon', ttl: 1800 });
+    notify(activeUserIds().filter((id) => !no.has(id)), 'war', 'bf_soon', { title: b.title, mins, yes }, { urgent: true, url: '/#events/field', tag: 'bf-soon', ttl: 1800 });
   }
 }
 setInterval(battlefieldTick, 15000).unref();
