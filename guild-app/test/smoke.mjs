@@ -390,6 +390,17 @@ async function run() {
   await ngoc.ok('GET', '/api/help');
   await anon.refused(403, 'POST', '/api/invite/check', { code: rec.code }); // used
 
+  // reset access: a new 1-hour code ends every session and sets a new password
+  assert.ok(rec.expires_at - Date.now() <= 3600e3 + 5000); // named codes last 1 hour by default
+  const rst = await lead.ok('POST', `/api/members/${(await lead.ok('GET', '/api/members')).members.find((m) => m.username === 'Ngọcminh').id}/reset-access`);
+  assert.match(rst.code, /^\d{6}$/);
+  await ngoc.refused(401, 'GET', '/api/me'); // signed out at once
+  assert.deepEqual(await anon.ok('POST', '/api/invite/check', { code: rst.code }), { name: 'Ngọcminh', reset: true });
+  await ngoc.refused(401, 'POST', '/api/login', { username: 'Ngọcminh', password: 'password7' }); // the old password is gone
+  assert.equal((await ngoc.ok('POST', '/api/register', { username: 'x', password: 'password8', code: rst.code }, { 'X-Forwarded-For': '10.0.0.9' })).user.username, 'Ngọcminh');
+  await ngoc.ok('GET', '/api/help');
+  await anon.refused(403, 'POST', '/api/invite/check', { code: rst.code }); // used
+
   // roles & powers: the leader ticks what members may do
   await ngoc.refused(403, 'POST', '/api/invites', { name: 'Bob' });
   await ngoc.refused(403, 'PUT', '/api/powers', { table: { member: { recruit: true } } });
