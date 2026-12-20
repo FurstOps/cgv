@@ -161,6 +161,27 @@ const en = {
   emoji: 'Emoji', expand: 'Bigger writing area', show_more: 'Show more', show_less: 'Show less',
   composer_hint: 'Enter sends · Shift+Enter for a new line', emoji_none: 'Your recent emoji will show here.',
   emoji_recent: 'Recent', emoji_smileys: 'Smileys', emoji_gestures: 'Gestures', emoji_battle: 'Battle', emoji_hearts: 'Hearts & fun', emoji_flags: 'Flags',
+  // recruiting, departures, roles & powers
+  join_code_label: 'Your 6-digit code', join_code_hint: 'An officer gave it to you in the game chat.', next: 'Continue',
+  welcome_name: 'Welcome {name}!', welcome_hint: 'Choose a password. You will use it with your name to sign in again.', join_enter: 'Enter the guild',
+  recruit: 'Recruit a player', recruit_name: 'Their in-game name', recruit_name_hint: 'Exactly as in the game. They are added to the in-game roster.',
+  recruit_lang: 'Language of the message', recruit_make: 'Get the code',
+  recruit_ready: 'Code for {name}', recruit_paste: 'Copy this message and paste it in the game chat, as a private message to {name}:',
+  recruit_spelled: 'If the game chat hides the address, send this version:', copy_message: 'Copy the message', message_copied: 'Message copied',
+  recruit_steps: 'On their side: type the address, enter the code, choose a password. No approval needed.',
+  invite_for: 'for {name}', show_message: 'Message', recruit_others: 'Older invite codes',
+  left_guild: 'Left the guild', left_confirm: '{name} left the guild? They are taken off the roster and lose access to the app.',
+  sub_guild: 'Guild', sub_roles: 'Roles & powers',
+  roles_intro: 'The leader can do everything. Tick what officers and members may do.', roles_readonly: 'Only the leader can change this.',
+  roles_who: 'Who is who', roles_powers: 'Powers', roles_note: 'Removing an officer and changing roles stay with the leader.', powers_saved: 'Saved.',
+  p_recruit: 'Recruit', p_recruit_d: 'Give codes to newcomers, accept or refuse requests',
+  p_departures: 'Departures', p_departures_d: 'Mark who left the guild, take them out of the app',
+  p_roster: 'In-game roster', p_roster_d: 'Add players, edit level and power',
+  p_war: 'Guild war', p_war_d: 'Start the war, enemies, attack plan, assign anyone',
+  p_battle: 'Battlefield and Planet War', p_battle_d: 'Targets, posts, focus, ranking',
+  p_chat: 'Chat moderation', p_chat_d: 'Announcements, @all, pins, remove messages, charter',
+  p_reminders: 'Reminders', p_reminders_d: 'Plan reminders for the guild',
+  a_joined: '{actor} joined the guild', a_left_guild: '{actor}: {target} left the guild', a_powers_changed: '{actor} changed the roles and powers',
   // guild
   members: 'Members', waiting: 'Waiting for approval', approve: 'Approve', reject: 'Reject',
   role_leader: 'Leader', role_officer: 'Officer', role_member: 'Member',
@@ -388,6 +409,26 @@ const fr = {
   emoji: 'Émojis', expand: 'Agrandir la zone de saisie', show_more: 'Voir plus', show_less: 'Voir moins',
   composer_hint: 'Entrée envoie · Maj+Entrée pour aller à la ligne', emoji_none: 'Tes émojis récents apparaîtront ici.',
   emoji_recent: 'Récents', emoji_smileys: 'Smileys', emoji_gestures: 'Gestes', emoji_battle: 'Combat', emoji_hearts: 'Cœurs et fête', emoji_flags: 'Drapeaux',
+  join_code_label: 'Ton code à 6 chiffres', join_code_hint: "Un officier te l'a donné dans le chat du jeu.", next: 'Continuer',
+  welcome_name: 'Bienvenue {name} !', welcome_hint: 'Choisis un mot de passe. Il te servira avec ton nom pour te reconnecter.', join_enter: 'Entrer dans la guilde',
+  recruit: 'Recruter un joueur', recruit_name: 'Son pseudo en jeu', recruit_name_hint: 'Exactement comme dans le jeu. Il est ajouté à la liste en jeu.',
+  recruit_lang: 'Langue du message', recruit_make: 'Obtenir le code',
+  recruit_ready: 'Code pour {name}', recruit_paste: 'Copie ce message et colle-le dans le chat du jeu, en message privé à {name} :',
+  recruit_spelled: "Si le chat du jeu masque l'adresse, envoie plutôt cette version :", copy_message: 'Copier le message', message_copied: 'Message copié',
+  recruit_steps: "De son côté : il tape l'adresse, entre le code, choisit un mot de passe. Aucune validation à attendre.",
+  invite_for: 'pour {name}', show_message: 'Message', recruit_others: "Anciens codes d'invitation",
+  left_guild: 'A quitté la guilde', left_confirm: "{name} a quitté la guilde ? Il est retiré de la liste et perd l'accès à l'appli.",
+  sub_guild: 'Guilde', sub_roles: 'Rôles et pouvoirs',
+  roles_intro: 'Le chef peut tout faire. Coche ce que les officiers et les membres ont le droit de faire.', roles_readonly: 'Seul le chef peut modifier ces réglages.',
+  roles_who: 'Qui est qui', roles_powers: 'Pouvoirs', roles_note: 'Retirer un officier et changer les rôles restent réservés au chef.', powers_saved: 'Enregistré.',
+  p_recruit: 'Recruter', p_recruit_d: 'Donner un code aux nouveaux, accepter ou refuser les demandes',
+  p_departures: 'Départs', p_departures_d: "Noter qui a quitté la guilde, le retirer de l'appli",
+  p_roster: 'Liste en jeu', p_roster_d: 'Ajouter des joueurs, modifier niveau et puissance',
+  p_war: 'Guerre de guildes', p_war_d: "Lancer la guerre, ennemis, plan d'attaque, assigner n'importe qui",
+  p_battle: 'Champ de bataille et Guerre des Planètes', p_battle_d: 'Cibles, postes, focus, classement',
+  p_chat: 'Modération du tchat', p_chat_d: 'Annonces, @all, épingles, retrait de messages, charte',
+  p_reminders: 'Rappels', p_reminders_d: 'Programmer des rappels pour la guilde',
+  a_joined: '{actor} a rejoint la guilde', a_left_guild: '{actor} : {target} a quitté la guilde', a_powers_changed: '{actor} a modifié les rôles et pouvoirs',
   members: 'Membres', waiting: 'En attente de validation', approve: 'Valider', reject: 'Refuser',
   role_leader: 'Chef', role_officer: 'Officier', role_member: 'Membre',
   no_push: 'notifications coupées', remove: "Retirer de l'appli", remove_confirm: "Retirer {name} ? L'accès est coupé immédiatement.",
@@ -463,6 +504,24 @@ const fr = {
 };
 
 const DICTS = { en, fr };
+
+// The message an officer pastes in the game chat for a recruit, in the recruit's language.
+// Game chats do not open links: the recruit types the address by hand.
+export const BRIEFS = {
+  en: '{guild} guild app: open your browser, type {addr} and enter the code {code} (valid {h} h).',
+  fr: 'Appli de la guilde {guild} : ouvre ton navigateur, tape {addr} et entre le code {code} (valable {h} h).',
+  es: 'App del gremio {guild}: abre tu navegador, escribe {addr} e introduce el código {code} (válido {h} h).',
+  pt: 'App da guilda {guild}: abre o navegador, digita {addr} e insere o código {code} (válido {h} h).',
+  de: 'Gilden-App {guild}: Öffne deinen Browser, tippe {addr} ein und gib den Code {code} ein (gültig {h} Std.).',
+  it: 'App della gilda {guild}: apri il browser, scrivi {addr} e inserisci il codice {code} (valido {h} h).',
+  nl: 'Gilde-app {guild}: open je browser, typ {addr} en voer de code {code} in (geldig {h} u).',
+  pl: 'Aplikacja gildii {guild}: otwórz przeglądarkę, wpisz {addr} i podaj kod {code} (ważny {h} godz.).',
+  tr: '{guild} lonca uygulaması: tarayıcını aç, {addr} yaz ve {code} kodunu gir ({h} saat geçerli).',
+  ru: 'Приложение гильдии {guild}: открой браузер, введи {addr} и код {code} (действует {h} ч).',
+  vi: 'Ứng dụng bang hội {guild}: mở trình duyệt, gõ {addr} rồi nhập mã {code} (hiệu lực {h} giờ).',
+  id: 'Aplikasi guild {guild}: buka browser, ketik {addr} lalu masukkan kode {code} (berlaku {h} jam).',
+};
+export const brief = (lang, vars) => (BRIEFS[lang] || BRIEFS.en).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
 export const UI_LANGS = Object.keys(DICTS);
 let dict = en;
 export let uiLang = 'en';

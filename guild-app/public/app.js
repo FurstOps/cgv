@@ -1,4 +1,4 @@
-import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
+import { t, setLang, errorText, LANGS, uiLang, BRIEFS, brief } from './i18n.js';
 import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
@@ -55,6 +55,8 @@ const act = (fn) => async (ev) => {
 };
 
 const isOfficer = () => state.me.role === 'leader' || state.me.role === 'officer';
+// Powers ticked by the leader on the Roles & powers screen (recruit, departures, roster, war, battle, chat, reminders).
+const can = (power) => state.me.role === 'leader' || (state.me.powers || []).includes(power);
 const fmtPower = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : n ? String(n) : '?');
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(uiLang, { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ms) => new Date(ms).toLocaleString(uiLang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -98,6 +100,7 @@ async function boot() {
 function routeSub(tab, sub) {
   if (!sub) return;
   if (tab === 'battle') state.battleView = sub === 'planets' ? 'planets' : 'field';
+  else if (tab === 'guild') state.guildView = sub === 'roles' ? 'roles' : 'main';
   else state.channel = sub;
 }
 async function loadMe() {
@@ -124,31 +127,48 @@ function render() {
 }
 
 // ---------- sign in / join ----------
-function renderAuth(mode) {
-  const invite = new URLSearchParams(location.search).get('invite') || '';
+function renderAuth(mode, invite) {
+  const linkCode = new URLSearchParams(location.search).get('invite') || '';
   const setup = state.config.needsSetup;
-  mode = mode || (setup || invite ? 'join' : 'login');
+  mode = mode || (setup ? 'join' : 'code');
+  const screen = (...kids) => $app.replaceChildren(h('main', { class: 'auth' },
+    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
+    h('h1', {}, state.config.guildName), ...kids));
+
+  // Step 1 for a recruit: only the code an officer gave in the game chat.
+  if (mode === 'code') {
+    const input = h('input', { name: 'code', required: true, value: linkCode, autocomplete: 'one-time-code', inputMode: 'numeric', class: 'code-input', maxLength: 24, autocapitalize: 'characters' });
+    screen(
+      h('form', { class: 'auth-form', onsubmit: act(async () => {
+        const code = input.value.trim();
+        const { name } = await api('POST', '/api/invite/check', { code });
+        renderAuth('join', { code, name });
+      }) },
+        field(t('join_code_label'), input, t('join_code_hint')),
+        h('button', { class: 'btn primary', type: 'submit' }, t('next'))),
+      h('button', { class: 'link', onclick: () => renderAuth('login') }, t('have_account')));
+    if (!linkCode) setTimeout(() => input.focus(), 50);
+    return;
+  }
+  // Step 2: with a code made for one recruit, the name is already known, only a password is left.
   const joining = mode === 'join';
+  const named = joining && invite?.name;
   const form = h('form', { class: 'auth-form', onsubmit: act(async (e) => {
     const f = new FormData(e.target);
-    const body = { username: f.get('username'), password: f.get('password'), code: f.get('code') };
+    const body = { username: named ? invite.name : f.get('username'), password: f.get('password'), code: invite?.code || f.get('code') };
     await api('POST', joining ? '/api/register' : '/api/login', body);
     history.replaceState(null, '', '/');
     state.config = await api('GET', '/api/config');
     await loadMe();
     render();
   }) },
-    joining && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, value: invite, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
-    field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
+    joining && !invite && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
+    named ? h('p', { class: 'welcome' }, h('b', {}, t('welcome_name', { name: invite.name })), h('br'), h('small', { class: 'muted' }, t('welcome_hint')))
+      : field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
     field(t('password'), h('input', { name: 'password', type: 'password', required: true, minLength: joining ? 8 : 1, autocomplete: joining ? 'new-password' : 'current-password' }), joining && t('password_hint')),
-    h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : t('join')) : t('sign_in')),
+    h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : named ? t('join_enter') : t('join')) : t('sign_in')),
   );
-  $app.replaceChildren(h('main', { class: 'auth' },
-    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
-    h('h1', {}, state.config.guildName),
-    form,
-    !setup && h('button', { class: 'link', onclick: () => renderAuth(joining ? 'login' : 'join') }, joining ? t('have_account') : t('have_invite')),
-  ));
+  screen(form, !setup && h('button', { class: 'link', onclick: () => renderAuth(joining ? 'login' : 'code') }, joining ? t('have_account') : t('have_invite')));
 }
 
 function renderPending() {
@@ -235,6 +255,7 @@ function connectEvents() {
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
   events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
+  events.addEventListener('powers', async () => { await loadMe(); renderTab(); });
   events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
   events.addEventListener('message', (e) => { onMessage(JSON.parse(e.data)); refreshHome(); });
   events.addEventListener('message_deleted', (e) => document.querySelector(`[data-msg="${JSON.parse(e.data).id}"]`)?.remove());
@@ -400,13 +421,13 @@ async function viewHome() {
     const active = members.filter((m) => m.status === 'active');
     const pending = members.filter((m) => m.status === 'pending');
     const next = rem?.reminders?.[0];
-    if (pending.length && isOfficer()) todo.push([t('hm_todo_pending', { n: pending.length }), '#guild', 'gold']);
+    if (pending.length && can('recruit')) todo.push([t('hm_todo_pending', { n: pending.length }), '#guild', 'gold']);
     tiles.push(homeTile({
-      href: '#guild', ico: 'users', title: t('tab_guild'), tone: pending.length && isOfficer() ? 'gold' : 'idle',
+      href: '#guild', ico: 'users', title: t('tab_guild'), tone: pending.length && can('recruit') ? 'gold' : 'idle',
       big: active.length, label: t('hm_members'),
       side: meter(active.filter((m) => m.has_push).length, active.length || 1, { tone: 'cyan', label: t('hm_push') }),
       lines: [
-        pending.length && isOfficer() ? t('hm_pending', { n: pending.length }) : null,
+        pending.length && can('recruit') ? t('hm_pending', { n: pending.length }) : null,
         next ? t('hm_next_reminder', { title: next.title, when: fmtDate(next.fire_at) }) : null,
       ],
     }));
@@ -513,8 +534,8 @@ async function viewWar() {
   if (state.tab !== 'war') return;
   if (!war) {
     return show(
-      h('p', { class: 'empty' }, t('no_war'), isOfficer() ? ' ' + t('no_war_officer') : ''),
-      isOfficer() && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
+      h('p', { class: 'empty' }, t('no_war'), can('war') ? ' ' + t('no_war_officer') : ''),
+      can('war') && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
         field(t('opponent'), h('input', { name: 'opponent', required: true, maxLength: 60 })),
         h('button', { class: 'btn primary wide', type: 'submit' }, t('start_war'))),
     );
@@ -569,7 +590,7 @@ async function viewWar() {
       e.state === 'alive' && h('button', { class: 'btn danger', onclick: patch(e.id, { state: 'defeated' }) }, t('mark_defeated')),
       e.state === 'defeated' && h('button', { class: 'btn', onclick: patch(e.id, { state: 'alive', item: 'unknown' }) }, t('mark_alive')),
       h('span', { class: 'grow' }),
-      isOfficer() && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
+      can('war') && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
   );
 
   show(
@@ -587,7 +608,7 @@ async function viewWar() {
     h('section', { class: 'brief' },
       h('h2', {}, titled('flag', t('brief'))),
       h('p', { class: war.brief ? 'brief-text' : 'muted' }, war.brief || t('brief_empty')),
-      isOfficer() && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
+      can('war') && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
     todo.length ? h('section', { class: 'todo' }, h('h2', {}, titled('target', t('my_targets'))), todo.map(([e, text, label, body, ready, attackId]) =>
       h('div', { class: `todo-item${ready ? ' ready' : ''}` }, h('span', { class: 'grow' }, text, h('small', {}, ' ' + fmtPower(e.power))),
         h('button', { class: 'btn', onclick: attackId ? act(() => api('PATCH', `/api/attacks/${attackId}`, { status: 'done' })) : patch(e.id, body) }, t(label))))) : null,
@@ -595,7 +616,7 @@ async function viewWar() {
     war.enemies.length ? h('details', { class: 'enemy-details' },
       h('summary', {}, titled('sword', t('enemies')), ' ', h('span', { class: 'muted' }, t('enemies_left', { n: up.length, total: war.enemies.length }))),
       [...war.enemies].sort(byPos).map(row)) : null,
-    isOfficer() && h('div', { class: 'officer-tools' },
+    can('war') && h('div', { class: 'officer-tools' },
       h('button', { class: 'btn wide', onclick: () => openAddEnemies(war) }, t('add_enemies')),
       h('button', { class: 'btn wide', onclick: act(async () => { if (confirm(t('reset_confirm'))) await api('POST', `/api/war/${war.id}/reset`); }) }, t('reset_board')),
       h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('end_confirm'))) await api('POST', `/api/war/${war.id}/end`); }) }, t('end_war'))),
@@ -617,7 +638,7 @@ const foeLabel = (e, i) => e.name || `#${i + 1} ${e.power ? fmtPower(e.power) : 
 
 function warBoard(war) {
   const { plan } = war;
-  const officer = isOfficer();
+  const officer = can('war');
   const me = state.me.id;
   const mine = plan.fighters.find((f) => f.user_id === me);
   const enemies = [...war.enemies].sort(byPos);
@@ -918,17 +939,17 @@ async function viewBattle() {
   return state.battleView === 'planets' ? viewPlanets(nav) : viewField(nav);
 }
 async function viewField(nav) {
-  const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), isOfficer() ? loadMembers() : null]);
+  const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), can('battle') ? loadMembers() : null]);
   if (state.tab !== 'battle') return;
   if (state.battleView !== 'field') return;
   if (!b) {
     return show(nav,
-      h('p', { class: 'empty' }, t('bf_none'), isOfficer() ? ' ' + t('bf_none_officer') : ''),
-      isOfficer() && openBattleForm(),
+      h('p', { class: 'empty' }, t('bf_none'), can('battle') ? ' ' + t('bf_none_officer') : ''),
+      can('battle') && openBattleForm(),
     );
   }
   const me = state.me.id;
-  const officer = isOfficer();
+  const officer = can('battle');
   const post = (o, uid) => act(() => api('POST', `/api/objectives/${o.id}/post`, uid ? { user_id: uid } : {}));
   const unpost = (uid) => act(() => api('POST', `/api/bf/${b.id}/unpost`, uid ? { user_id: uid } : {}));
   const patch = (o, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('PATCH', `/api/objectives/${o.id}`, body); });
@@ -1078,9 +1099,9 @@ const levelChips = (selected) => chips('level', [1, 2, 3, 4, 5].map((n) => [n, t
 const enemyLabel = (o) => [o.enemy_name, o.enemy_guild && `[${o.enemy_guild}]`].filter(Boolean).join(' ') || t('pw_unknown_enemy');
 
 async function viewPlanets(nav) {
-  const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), isOfficer() ? loadMembers() : null]);
+  const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), can('battle') ? loadMembers() : null]);
   if (state.tab !== 'battle' || state.battleView !== 'planets') return;
-  const officer = isOfficer();
+  const officer = can('battle');
   if (!e) {
     return show(nav,
       h('p', { class: 'empty' }, t('pw_none'), officer ? ' ' + t('pw_none_officer') : ''),
@@ -1548,7 +1569,7 @@ function renderPins(pins) {
     h('summary', {}, glyph('pin'), t('pinned_n', { n: pins.length }), h('span', { class: 'pin-first' }, pins[0].body ? Array.from(pins[0].body).slice(0, 80).join('') : '📷')),
     ...pins.map((p) => h('div', { class: 'pin' },
       h('div', { class: 'pin-head' }, h('b', { class: `role-${p.role}` }, p.username), h('time', {}, fmtDate(p.created_at)),
-        isOfficer() && h('button', { class: 'link', onclick: act(async () => renderPins((await api('POST', `/api/messages/${p.id}/pin`, { pinned: false })).pins)) }, t('unpin'))),
+        can('chat') && h('button', { class: 'link', onclick: act(async () => renderPins((await api('POST', `/api/messages/${p.id}/pin`, { pinned: false })).pins)) }, t('unpin'))),
       p.body && richText(p.body, 'pin-body'),
       p.image && h('img', { class: 'msg-img', src: `/uploads/${p.image}`, alt: '', loading: 'lazy' }))));
   $pins.open = open;
@@ -1562,7 +1583,7 @@ function rulesCard({ rules, updated_at }) {
     h('summary', {}, glyph('flag'), t('chat_rules')), body,
     h('div', { class: 'row' },
       !seen && h('button', { class: 'btn primary', onclick: () => { localStorage.chatRulesSeen = String(updated_at || 1); card.open = false; card.querySelector('.btn.primary')?.remove(); } }, t('rules_read')),
-      isOfficer() && h('button', { class: 'btn quiet', onclick: () => {
+      can('chat') && h('button', { class: 'btn quiet', onclick: () => {
         const ta = h('textarea', { rows: 8, maxLength: 3000, value: text });
         body.replaceChildren(ta, h('div', { class: 'row' },
           h('button', { class: 'btn primary', onclick: act(async () => { const r = await api('PUT', '/api/chat-rules', { rules: ta.value }); localStorage.chatRulesSeen = String(r.updated_at); renderTab(); }) }, t('save')),
@@ -1627,7 +1648,7 @@ async function viewChat() {
     const m = /(^|\s)@([\p{L}\p{N}_.-]*)$/u.exec(input.value.slice(0, input.selectionStart));
     if (!m) { sugg.hidden = true; return; }
     const q = fold(m[2]);
-    const names = [...(isOfficer() ? ['all'] : []), 'officers', ...state.members.filter((u) => u.status === 'active' && u.id !== state.me.id).map((u) => u.username)]
+    const names = [...(can('chat') ? ['all'] : []), 'officers', ...state.members.filter((u) => u.status === 'active' && u.id !== state.me.id).map((u) => u.username)]
       .filter((n) => fold(n).startsWith(q)).slice(0, 6);
     sugg.hidden = !names.length;
     sugg.replaceChildren(...names.map((n) => h('button', { type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => {
@@ -1711,11 +1732,11 @@ function messageEl(m, prev) {
         const r = await api('POST', `/api/messages/${m.id}/translate`);
         tr.textContent = r.text; tr.hidden = false; e.target.textContent = t('hide_translation');
       }) }, t('translate')),
-      isOfficer() && h('button', { class: 'link pin-btn', onclick: act(async () => {
+      can('chat') && h('button', { class: 'link pin-btn', onclick: act(async () => {
         const pinned = el.classList.contains('pinned');
         renderPins((await api('POST', `/api/messages/${m.id}/pin`, { pinned: !pinned })).pins);
       }) }, t(m.pinned_at ? 'unpin' : 'pin')),
-      (mine || isOfficer()) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t(mine ? 'delete_message' : 'remove_message', { name: m.username }))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
+      (mine || can('chat')) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t(mine ? 'delete_message' : 'remove_message', { name: m.username }))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
   );
   // Reactions grouped by emoji, mine highlighted, names on hover.
   el.setReactions = (list) => {
@@ -1746,35 +1767,43 @@ function onMessage(m) {
 
 // ---------- guild ----------
 async function viewGuild() {
+  state.guildView ||= 'main';
+  const nav = subtabs([['main', t('sub_guild')], ['roles', t('sub_roles')]], state.guildView, (v) => {
+    state.guildView = v; history.replaceState(null, '', v === 'roles' ? '#guild/roles' : '#guild'); renderTab();
+  });
+  return state.guildView === 'roles' ? viewRoles(nav) : viewGuildMain(nav);
+}
+
+async function viewGuildMain(nav) {
   const officer = isOfficer();
+  const recruiter = can('recruit');
   const [members, { roster }, rem, inv, log] = await Promise.all([
     loadMembers(), api('GET', '/api/roster'), api('GET', '/api/reminders'),
-    officer ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
+    recruiter ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
   ]);
-  if (state.tab !== 'guild') return;
+  if (state.tab !== 'guild' || state.guildView !== 'main') return;
   const pending = members.filter((m) => m.status === 'pending');
   const actives = members.filter((m) => m.status === 'active');
   const post = (url, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('POST', url, body); });
+  // Removing an officer stays with the leader, whatever the powers say.
+  const canDrop = (role) => role !== 'leader' && (role === 'member' ? can('departures') : state.me.role === 'leader');
 
   const memberRow = (m) => {
-    const canRemove = m.id !== state.me.id && m.role !== 'leader' && (m.role === 'member' ? officer : state.me.role === 'leader');
-    const lead = state.me.role === 'leader' && m.id !== state.me.id;
+    const canRemove = m.id !== state.me.id && canDrop(m.role);
     return h('details', { class: 'member' },
       h('summary', {},
         avatar(m.username, { role: m.role }),
         h('span', { class: `grow role-${m.role}` }, m.username),
         officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
         h('span', { class: 'muted' }, t(`role_${m.role}`))),
-      (canRemove || lead) ? h('div', { class: 'row wrap' },
-        lead && m.role === 'member' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'officer' }) }, t('make_officer')),
-        lead && m.role === 'officer' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'member' }) }, t('make_member')),
-        lead && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'leader' }, t('leader_confirm', { name: m.username })) }, t('make_leader')),
-        canRemove && h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
+      canRemove ? h('div', { class: 'row wrap' },
+        h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
   };
 
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
   const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
-  const rosterRow = (r) => h(officer ? 'button' : 'div', { class: 'row roster-row', type: officer ? 'button' : null, onclick: officer ? () => openRosterSheet(r) : null },
+  const editRow = can('roster') || can('departures');
+  const rosterRow = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
     avatar(r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
@@ -1782,9 +1811,12 @@ async function viewGuild() {
     r.account?.status === 'active' ? h('span', { class: 'tag' }, t('in_app'))
       : r.account ? h('span', { class: 'tag warn' }, t('waiting_short')) : h('span', { class: 'tag muted' }, t('not_in_app')));
 
+  const named = inv.invites.filter((i) => i.name);
+  const generic = inv.invites.filter((i) => !i.name);
   const inApp = roster.filter((r) => r.account?.status === 'active').length;
   const totalPower = roster.reduce((n, r) => n + (r.power || 0), 0);
   show(
+    nav,
     h('h1', {}, state.config.guildName),
     roster.length ? h('div', { class: 'stats' },
       stat(`${roster.length}/20`, t('vs_in_guild'), 'users', 'cyan'),
@@ -1793,7 +1825,15 @@ async function viewGuild() {
     roster.length ? h('div', { class: 'card gauge-card' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('vs_app_coverage')), h('b', {}, `${Math.round((inApp / roster.length) * 100)}%`)),
       meter(inApp, roster.length, { tone: 'ok' })) : null,
-    pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
+
+    recruiter && h('section', {},
+      h('button', { class: 'btn primary wide', onclick: () => openRecruitSheet() }, t('recruit')),
+      named.length ? h('div', { class: 'card list' }, named.map((i) => h('div', { class: 'row' },
+        h('span', { class: 'grow' }, h('b', { class: 'code' }, i.code), ' ', h('span', { class: 'muted' }, t('invite_for', { name: i.name }))),
+        h('button', { class: 'btn', onclick: () => openRecruitSheet(i) }, t('show_message')),
+        h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke'))))) : null),
+
+    recruiter && pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
       h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username, ' ',
           inRoster.has(m.id) ? h('span', { class: 'tag' }, t('in_roster')) : h('span', { class: 'tag warn' }, t('not_in_roster'))),
         h('button', { class: 'btn quiet', onclick: post(`/api/members/${m.id}/remove`) }, t('reject')),
@@ -1801,25 +1841,23 @@ async function viewGuild() {
 
     h('section', {}, h('h2', {}, titled('users', t('roster_title', { n: roster.length }))),
       h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
-      officer && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
+      can('roster') && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
 
     h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
 
-    officer && h('section', {}, h('h2', {}, t('invites')),
-      h('div', { class: 'card list' },
-        inv.invites.length ? inv.invites.map((i) => h('div', { class: 'row' },
-          h('code', { class: 'grow' }, i.code),
-          h('span', { class: 'muted' }, t('invite_uses', { n: i.uses, max: i.max_uses })),
-          h('button', { class: 'btn', onclick: () => copyInvite(i.code) }, t('copy_link')),
-          h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke')))) : h('p', { class: 'muted' }, t('no_invites'))),
-      h('button', { class: 'btn wide', onclick: openInviteSheet }, t('new_invite'))),
+    recruiter && generic.length ? h('details', { class: 'history' }, h('summary', {}, t('recruit_others')),
+      h('div', { class: 'card list' }, generic.map((i) => h('div', { class: 'row' },
+        h('code', { class: 'grow' }, i.code),
+        h('span', { class: 'muted' }, t('invite_uses', { n: i.uses, max: i.max_uses })),
+        h('button', { class: 'btn', onclick: () => copyInvite(i.code) }, t('copy_link')),
+        h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke')))))) : null,
 
     h('section', {}, h('h2', {}, t('reminders')),
       h('div', { class: 'card list' },
         rem.reminders.length ? rem.reminders.map((r) => h('div', { class: 'row' },
           h('div', { class: 'grow' }, h('b', {}, r.title), h('p', { class: 'muted' }, [fmtDate(r.fire_at), r.repeat !== 'none' && t(`repeat_${r.repeat}`).toLowerCase(), r.body].filter(Boolean).join(', '))),
-          officer && h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/reminders/${r.id}`)) }, t('delete')))) : h('p', { class: 'muted' }, t('no_reminders'))),
-      officer && h('button', { class: 'btn wide', onclick: openReminderSheet }, t('new_reminder'))),
+          can('reminders') && h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/reminders/${r.id}`)) }, t('delete')))) : h('p', { class: 'muted' }, t('no_reminders'))),
+      can('reminders') && h('button', { class: 'btn wide', onclick: openReminderSheet }, t('new_reminder'))),
 
     settingsSection(),
 
@@ -1827,19 +1865,101 @@ async function viewGuild() {
       log.entries.map((a) => h('p', {}, h('time', { class: 'muted' }, fmtDate(a.created_at) + ' '), t(`a_${a.action}`, a)))),
   );
 }
+
+// Roles & powers: who is who, and what officers and members may do. Only the leader changes it.
+async function viewRoles(nav) {
+  const [members, { powers, table }] = await Promise.all([loadMembers(), api('GET', '/api/powers')]);
+  if (state.tab !== 'guild' || state.guildView !== 'roles') return;
+  const lead = state.me.role === 'leader';
+  const actives = members.filter((m) => m.status === 'active');
+  const post = (url, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('POST', url, body); });
+  const roleRow = (m) => {
+    const mine = m.id === state.me.id;
+    return h('div', { class: 'row wrap role-row' },
+      avatar(m.username, { role: m.role }),
+      h('span', { class: `grow role-${m.role}` }, m.username),
+      lead && !mine && m.role !== 'leader'
+        ? h('div', { class: 'seg' }, ['officer', 'member'].map((r) => h('button', {
+          type: 'button', class: m.role === r ? 'on' : null, 'aria-pressed': String(m.role === r),
+          onclick: m.role === r ? null : post(`/api/members/${m.id}/role`, { role: r }),
+        }, t(`role_${r}`))),
+        h('button', { type: 'button', class: 'quiet', title: t('make_leader'), 'aria-label': t('make_leader'), onclick: post(`/api/members/${m.id}/role`, { role: 'leader' }, t('leader_confirm', { name: m.username })) }, '👑'))
+        : h('span', { class: 'tag' }, t(`role_${m.role}`)));
+  };
+  const box = (role, p) => h('input', {
+    type: 'checkbox', checked: table[role][p], disabled: !lead, 'aria-label': `${t(`role_${role}`)}: ${t(`p_${p}`)}`,
+    onchange: act(async (e) => {
+      await api('PUT', '/api/powers', { table: { [role]: { [p]: e.target.checked } } });
+      toast(t('powers_saved'));
+    }),
+  });
+  show(
+    nav,
+    h('h1', {}, t('sub_roles')),
+    h('section', {}, h('h2', {}, t('roles_who')), h('div', { class: 'card list' }, actives.map(roleRow))),
+    h('section', {}, h('h2', {}, t('roles_powers')),
+      h('p', { class: 'muted' }, lead ? t('roles_intro') : t('roles_readonly')),
+      h('div', { class: 'card' }, h('table', { class: 'powers' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), ['leader', 'officer', 'member'].map((r) => h('th', {}, t(`role_${r}`))))),
+        h('tbody', {}, powers.map((p) => h('tr', {},
+          h('th', { scope: 'row' }, h('b', {}, t(`p_${p}`)), h('small', { class: 'muted' }, t(`p_${p}_d`))),
+          h('td', {}, h('input', { type: 'checkbox', checked: true, disabled: true, 'aria-label': `${t('role_leader')}: ${t(`p_${p}`)}` })),
+          h('td', {}, box('officer', p)),
+          h('td', {}, box('member', p))))))),
+      h('p', { class: 'muted' }, t('roles_note'))),
+  );
+}
+
 async function copyInvite(code) {
   const link = `${location.origin}/?invite=${code}`;
   try { await navigator.clipboard.writeText(link); toast(t('copied')); } catch { prompt(t('copy_link'), link); }
 }
-function openInviteSheet() {
-  sheet(t('new_invite'), (close) => h('form', { onsubmit: act(async (e) => {
-    const f = new FormData(e.target);
-    const { code } = await api('POST', '/api/invites', { hours: Number(f.get('hours')), max_uses: Number(f.get('uses')) });
-    close(); await copyInvite(code); renderTab();
-  }) },
-    h('div', { class: 'field' }, h('span', {}, t('valid_for')), chips('hours', [[24, t('hours', { n: 24 })], [48, t('hours', { n: 48 })], [168, t('days', { n: 7 })]], 48)),
-    h('div', { class: 'field' }, h('span', {}, t('uses')), chips('uses', [1, 3, 5, 10].map((n) => [n, String(n)]), 1)),
-    h('button', { class: 'btn primary wide', type: 'submit' }, t('new_invite'))));
+const copyText = async (text) => {
+  try { await navigator.clipboard.writeText(text); toast(t('message_copied')); } catch { prompt(t('copy_message'), text); }
+};
+
+// Recruit: the officer types the player's in-game name and gets a 6-digit code plus a message
+// to paste in the game chat, where links cannot be clicked. Pass an open invite to show its message again.
+function openRecruitSheet(existing) {
+  const addr = state.config.address || location.host;
+  const spaced = addr.replace(/\./g, ' . ');
+  const lang = localStorage.recruitLang || uiLang;
+  const langPick = h('select', { name: 'lang' }, Object.keys(BRIEFS).map((c) => h('option', { value: c, selected: c === lang }, LANGS[c] || c)));
+  const showCode = (close, inv) => {
+    const hours = Math.max(1, Math.round((inv.expires_at - Date.now()) / 3600e3));
+    const box = h('div');
+    const fill = () => {
+      const l = langPick.value; localStorage.recruitLang = l;
+      const vars = { guild: state.config.guildShort, code: inv.code, h: hours };
+      const msg = brief(l, { ...vars, addr }), alt = brief(l, { ...vars, addr: spaced });
+      box.replaceChildren(
+        h('p', { class: 'big-code' }, inv.code),
+        h('p', {}, t('recruit_paste', { name: inv.name })),
+        h('p', { class: 'brief' }, msg),
+        h('button', { class: 'btn primary wide', type: 'button', onclick: () => copyText(msg) }, t('copy_message')),
+        h('p', { class: 'muted' }, t('recruit_spelled')),
+        h('p', { class: 'brief' }, alt),
+        h('button', { class: 'btn wide', type: 'button', onclick: () => copyText(alt) }, t('copy_message')),
+        h('p', { class: 'muted' }, t('recruit_steps')));
+    };
+    langPick.onchange = fill;
+    fill();
+    return [field(t('recruit_lang'), langPick), box, h('button', { class: 'btn quiet wide', type: 'button', onclick: close }, t('close_call'))];
+  };
+  if (existing) return sheet(t('recruit_ready', { name: existing.name }), (close) => showCode(close, existing));
+  sheet(t('recruit'), (close) => {
+    const wrap = h('div');
+    const form = h('form', { onsubmit: act(async (e) => {
+      const name = new FormData(e.target).get('name');
+      const inv = await api('POST', '/api/invites', { name, hours: 48 });
+      wrap.replaceChildren(...showCode(close, inv));
+      renderTab();
+    }) },
+      field(t('recruit_name'), h('input', { name: 'name', required: true, maxLength: 32, autocomplete: 'off' }), t('recruit_name_hint')),
+      h('button', { class: 'btn primary wide', type: 'submit' }, t('recruit_make')));
+    wrap.append(form);
+    return wrap;
+  });
 }
 // Accepts 54248277, 54 248 277, 54.2M or 54,2M.
 const parsePower = (v) => {
@@ -1849,19 +1969,26 @@ const parsePower = (v) => {
   const num = unit === 1 ? Number(m[1].replace(/[\s.,]/g, '')) : Number(m[1].replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(num) ? Math.round(num * unit) : 0;
 };
-function openRosterSheet(r) {
+function openRosterSheet(r, canLeave = false) {
+  const edit = can('roster');
   sheet(r ? r.name : t('roster_add'), (close) => h('form', { onsubmit: act(async (e) => {
     const f = new FormData(e.target);
     const body = { name: f.get('name'), game_role: f.get('game_role'), level: Number(f.get('level')) || 0, power: parsePower(f.get('power')) };
     await api(r ? 'PATCH' : 'POST', r ? `/api/roster/${r.id}` : '/api/roster', body);
     close(); renderTab();
   }) },
-    field(t('username'), h('input', { name: 'name', required: true, maxLength: 32, value: r?.name || '' })),
-    h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
-    field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
-    field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
-    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
-    r && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+    edit && [
+      field(t('username'), h('input', { name: 'name', required: true, maxLength: 32, value: r?.name || '' })),
+      h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
+      field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
+      field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
+      h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))],
+    // Someone left the guild in the game: off the roster and out of the app in one tap.
+    r && canLeave && can('departures') && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+      if (!confirm(t('left_confirm', { name: r.name }))) return;
+      await api('POST', `/api/roster/${r.id}/left`); close(); renderTab();
+    }) }, t('left_guild')),
+    r && edit && h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => {
       if (!confirm(t('roster_remove_confirm', { name: r.name }))) return;
       await api('DELETE', `/api/roster/${r.id}`); close(); renderTab();
     }) }, t('roster_remove'))));

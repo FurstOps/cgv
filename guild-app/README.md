@@ -44,12 +44,17 @@ Le NAS doit aussi pouvoir sortir sur Internet : les notifications passent par le
 
 ## Faire entrer et sortir les membres
 
-- Un officier crée un lien d'invitation (onglet Guilde), valable 24 h à 7 jours, pour 1 à 10 personnes.
-- Le nouveau s'inscrit avec **son nom en jeu** et reste en attente.
-- Un officier compare le nom à la liste de la guilde dans le jeu, puis valide ou refuse.
-- Quand un joueur quitte la guilde, un officier le retire : sa session, ses notifications et ses attributions de cibles sont supprimées tout de suite. S'il revient, il lui faut une nouvelle invitation et une nouvelle validation.
+Le chat du jeu n'ouvre pas les liens : tout se fait avec une adresse et un code tapés à la main.
 
-Seul le chef nomme les officiers et peut transmettre son rôle.
+1. Un officier (onglet Guilde > **Recruter un joueur**) tape le pseudo en jeu du nouveau. L'appli donne un **code à 6 chiffres** valable 48 h et un message prêt à coller dans le chat du jeu, dans la langue choisie (une version avec l'adresse espacée existe si le jeu masque les adresses). Le pseudo est ajouté à la Liste en jeu.
+2. Le nouveau tape l'adresse dans son navigateur, entre le code, choisit un mot de passe : il est dedans, sans validation (le code nominatif vaut validation).
+3. Quand un joueur quitte la guilde, un officier touche sa ligne dans la Liste en jeu > **A quitté la guilde** : il sort de la liste, perd l'accès à l'appli (session, notifications, cibles) et ses codes ne marchent plus.
+
+L'adresse affichée dans le message vient de `PUBLIC_ADDRESS` dans le `.env` (ex. `PUBLIC_ADDRESS=guilde.tailb7ec3b.ts.net`), sinon de l'adresse où l'officier a ouvert l'appli.
+
+**Rôles et pouvoirs** (onglet Guilde > Rôles et pouvoirs) : le chef nomme officiers et membres, et coche ce que les officiers et les membres ont le droit de faire (recruter, départs, liste en jeu, guerre, champ de bataille et planètes, modération du tchat, rappels). Par défaut, les officiers peuvent tout et les membres rien, comme avant. Retirer un officier et changer les rôles restent réservés au chef.
+
+Les anciens codes d'invitation à lettres marchent encore ; les inscriptions faites avec restent en attente de validation.
 
 ## Notifications sur les téléphones
 
