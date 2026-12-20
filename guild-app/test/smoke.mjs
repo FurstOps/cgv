@@ -364,6 +364,53 @@ async function run() {
   const log = (await lead.ok('GET', '/api/audit')).entries.map((e) => e.action);
   assert.ok(log.includes('removed') && log.includes('approved'));
 
+  // recruiting by name: a 6-digit code typed from the game chat, no approval, one tap when they leave
+  const rec = await lead.ok('POST', '/api/invites', { name: 'Ngọcminh' });
+  assert.match(rec.code, /^\d{6}$/);
+  await lead.refused(409, 'POST', '/api/invites', { name: 'trainer' }); // already has an account
+  assert.ok((await lead.ok('GET', '/api/roster')).roster.some((r) => r.name === 'Ngọcminh')); // joins the roster
+  await anon.refused(403, 'POST', '/api/invite/check', { code: '000000' });
+  const spaced = `${rec.code.slice(0, 3)} ${rec.code.slice(3)}`;
+  assert.equal((await anon.ok('POST', '/api/invite/check', { code: spaced })).name, 'Ngọcminh');
+  const ngoc = new Client();
+  const joined = await ngoc.ok('POST', '/api/register', { username: 'ignored', password: 'password7', code: spaced });
+  assert.equal(joined.user.username, 'Ngọcminh');
+  assert.equal(joined.user.status, 'active'); // no waiting for an officer
+  assert.deepEqual(joined.user.powers, []);
+  await ngoc.ok('GET', '/api/help');
+  await anon.refused(403, 'POST', '/api/invite/check', { code: rec.code }); // used
+
+  // roles & powers: the leader ticks what members may do
+  await ngoc.refused(403, 'POST', '/api/invites', { name: 'Bob' });
+  await ngoc.refused(403, 'PUT', '/api/powers', { table: { member: { recruit: true } } });
+  const pt = await lead.ok('PUT', '/api/powers', { table: { member: { recruit: true } } });
+  assert.equal(pt.table.member.recruit, true);
+  assert.equal(pt.table.officer.war, true);
+  assert.ok((await ngoc.ok('GET', '/api/me')).user.powers.includes('recruit'));
+  const bob = await ngoc.ok('POST', '/api/invites', { name: 'Bob' });
+  await ngoc.refused(403, 'POST', '/api/war', { opponent: 'X' }); // still no war power
+  await lead.ok('PUT', '/api/powers', { table: { member: { recruit: false } } });
+  await ngoc.refused(403, 'GET', '/api/invites');
+  await lead.ok('PUT', '/api/powers', { table: { officer: { war: false } } });
+  const ngocId = (await lead.ok('GET', '/api/members')).members.find((m) => m.username === 'Ngọcminh').id;
+  await lead.ok('POST', `/api/members/${ngocId}/role`, { role: 'officer' });
+  assert.ok(!(await ngoc.ok('GET', '/api/me')).user.powers.includes('war'));
+  assert.ok((await ngoc.ok('GET', '/api/me')).user.powers.includes('departures'));
+  await lead.ok('PUT', '/api/powers', { table: { officer: { war: true } } });
+
+  // departures: off the roster, out of the app and their codes stop working, in one call
+  ({ roster } = await ngoc.ok('GET', '/api/roster'));
+  const rowOf = (n) => roster.find((r) => r.name === n).id;
+  await ngoc.ok('POST', `/api/roster/${rowOf('Bob')}/left`);
+  await anon.refused(403, 'POST', '/api/invite/check', { code: bob.code }); // Bob's code is revoked
+  await ngoc.refused(403, 'POST', `/api/roster/${rowOf('Ngọcminh')}/left`); // an officer is removed by the leader only
+  await ngoc.refused(403, 'POST', `/api/roster/${rowOf('Trainer')}/left`); // nor the leader
+  const left = await lead.ok('POST', `/api/roster/${rowOf('Ngọcminh')}/left`);
+  assert.equal(left.had_account, true);
+  await ngoc.refused(401, 'GET', '/api/me');
+  assert.ok(!(await lead.ok('GET', '/api/roster')).roster.some((r) => r.name === 'Ngọcminh'));
+  assert.ok((await lead.ok('GET', '/api/audit')).entries.some((e) => e.action === 'left_guild'));
+
   console.log('All checks passed.');
 }
 
