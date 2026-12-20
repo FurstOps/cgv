@@ -2,11 +2,11 @@ import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
 import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
-const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
+const TABS = ['home', 'help', 'war', 'battle', 'builds', 'chat', 'guild'];
 
 // ---------- tiny helpers ----------
 const $app = document.getElementById('app');
-const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'help', channel: 'general', members: [], pushOn: false };
+const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'home', channel: 'general', members: [], pushOn: false };
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -170,6 +170,7 @@ const signOut = act(async () => {
 
 // ---------- shell ----------
 const ICONS = {
+  home: 'M4 4h7v7H4V4Zm9 0h7v7h-7V4Zm-9 9h7v7H4v-7Zm9 0h7v7h-7v-7Z',
   help: 'M12 3 2 20h20L12 3Zm0 6v5m0 3v.5',
   war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   chat: 'M4 5h16v11H9l-5 4V5Z',
@@ -194,7 +195,7 @@ function renderShell() {
   $app.replaceChildren($view, nav);
   renderTab();
 }
-const badges = { help: false, war: false, battle: false, builds: false, chat: false, guild: false };
+const badges = { home: false, help: false, war: false, battle: false, builds: false, chat: false, guild: false };
 function setBadge(tab, on) {
   badges[tab] = on && state.tab !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
@@ -203,7 +204,7 @@ function renderTab() {
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
   setBadge(state.tab, false);
   $view.className = `view view-${state.tab}`;
-  ({ help: viewHelp, war: viewWar, battle: viewBattle, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+  ({ home: viewHome, help: viewHelp, war: viewWar, battle: viewBattle, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
 }
 
 // ---------- live updates ----------
@@ -211,7 +212,10 @@ let events;
 function connectEvents() {
   if (events) return;
   events = new EventSource('/api/events');
-  const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else setBadge(tab, true); };
+  // The home screen sums up every tab, so any change redraws it (at most every 1.5 s).
+  let homeTimer;
+  const refreshHome = () => { if (state.tab !== 'home' || homeTimer) return; homeTimer = setTimeout(() => { homeTimer = null; if (state.tab === 'home' && !document.querySelector('dialog[open]')) renderTab(); }, 1500); };
+  const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else { setBadge(tab, true); refreshHome(); } };
   events.addEventListener('help', refresh('help'));
   events.addEventListener('war', (e) => {
     const d = JSON.parse(e.data);
@@ -230,9 +234,9 @@ function connectEvents() {
     refresh('battle')();
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
-  events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); });
-  events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
-  events.addEventListener('message', (e) => onMessage(JSON.parse(e.data)));
+  events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
+  events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
+  events.addEventListener('message', (e) => { onMessage(JSON.parse(e.data)); refreshHome(); });
   events.addEventListener('message_deleted', (e) => document.querySelector(`[data-msg="${JSON.parse(e.data).id}"]`)?.remove());
   events.addEventListener('reaction', (e) => { const d = JSON.parse(e.data); document.querySelector(`[data-msg="${d.id}"]`)?.setReactions?.(d.reactions); });
   events.addEventListener('pins', (e) => { if (state.tab === 'chat' && JSON.parse(e.data).channel_id === chan().id) refreshPins?.(); });
@@ -240,6 +244,200 @@ function connectEvents() {
   // If the stream drops for good (removed from the guild, session ended), fall back to the sign-in screen.
   events.onerror = async () => { try { await api('GET', '/api/me'); } catch { /* handled by api() */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me?.status === 'active') renderTab(); });
+}
+
+// ---------- home ----------
+// One screen to see where the guild stands: what needs you now, then one tile per part of the app.
+// Every tile opens its tab. Tones: gold = something for you to do, bad = alarm, cyan = going on, idle = nothing.
+const chatSeen = () => { try { return JSON.parse(localStorage.chatSeen || '{}'); } catch { return {}; } };
+function markSeen(chId, msgId) {
+  if (!msgId) return;
+  const s = chatSeen();
+  if ((s[chId] || 0) >= msgId) return;
+  s[chId] = msgId;
+  localStorage.chatSeen = JSON.stringify(s);
+}
+const fmtIn = (ms) => (ms > Date.now() ? t('hm_in', { t: fmtLeft(ms) }) : t('hm_now'));
+
+function homeTile({ href, art, ico, title, tone = 'idle', big, label, lines = [], side }) {
+  return h('a', { class: `hm-tile hm-${tone}${art ? ` hm-art hm-art-${art}` : ''}`, href },
+    h('div', { class: 'hm-head' }, glyph(ico, 'hm-ico'), h('span', {}, title), h('i', { class: 'hm-go', 'aria-hidden': 'true' }, '›')),
+    h('div', { class: 'hm-body' },
+      h('div', { class: 'hm-main' },
+        big != null ? h('b', { class: 'hm-big' }, String(big)) : null,
+        label ? h('small', { class: 'hm-label' }, label) : null),
+      side || null),
+    lines.filter(Boolean).map((l) => h('p', { class: 'hm-line' }, l)));
+}
+
+async function viewHome() {
+  const get = (url) => api('GET', url).catch(() => null);
+  const seenQ = Object.entries(chatSeen()).map(([c, m]) => `${c}:${m}`).join(',');
+  const [help, warR, bfR, pwR, chat, members, rem, setups] = await Promise.all([
+    get('/api/help'), get('/api/war'), get('/api/bf'), get('/api/pw'), get(`/api/chat/summary?seen=${seenQ}`),
+    loadMembers().catch(() => null), get('/api/reminders'), get('/api/setups')]);
+  if (state.tab !== 'home') return;
+  const me = state.me.id;
+  const todo = [];   // [text, href, tone]
+  const tiles = [];
+
+  // Help calls
+  if (help) {
+    const { requests, max } = help;
+    const others = requests.filter((r) => r.user_id !== me);
+    const canJoin = others.filter((r) => r.helpers.length < max && !r.helpers.some((x) => x.id === me));
+    const going = others.filter((r) => r.helpers.some((x) => x.id === me));
+    const mine = requests.find((r) => r.user_id === me);
+    const soon = [...requests].sort((a, b) => a.expires_at - b.expires_at)[0];
+    if (canJoin.length) todo.push([t('hm_todo_help', { n: canJoin.length }), '#help', 'gold']);
+    tiles.push(homeTile({
+      href: '#help', art: 'hunt', ico: 'alarm', title: t('tab_help'),
+      tone: canJoin.length ? 'gold' : requests.length ? 'cyan' : 'idle',
+      big: requests.length, label: t('vs_open_calls'),
+      side: soon ? ring(soon.created_at, soon.expires_at, fmtShort(soon.expires_at), { size: 48 }) : null,
+      lines: [
+        requests.length && t('hm_free', { n: requests.reduce((n, r) => n + max - r.helpers.length, 0) }),
+        mine && t('hm_my_call', { n: mine.helpers.length, max }),
+        going.length && t('hm_going', { n: going.length }),
+        !requests.length && t('no_calls'),
+      ],
+    }));
+  }
+
+  // Guild war
+  if (warR) {
+    const war = warR.war;
+    if (!war) tiles.push(homeTile({ href: '#war', art: 'war', ico: 'sword', title: t('tab_war'), lines: [t('hm_no_war')] }));
+    else {
+      const total = war.enemies.length, down = war.enemies.filter((e) => e.state === 'defeated').length;
+      const plan = war.plan;
+      const mineF = plan?.fighters.find((f) => f.user_id === me);
+      const myAtt = mineF ? plan.attacks.filter((a) => a.roster_id === mineF.id) : [];
+      const planned = myAtt.filter((a) => a.status === 'planned').length;
+      if (planned) todo.push([t('hm_todo_attacks', { n: planned }), '#war', 'bad']);
+      tiles.push(homeTile({
+        href: '#war', art: 'war', ico: 'sword', title: t('tab_war'), tone: planned ? 'bad' : 'cyan',
+        big: `${down}/${total}`, label: t('hm_enemies_down'),
+        side: total ? meter(down, total, { tone: 'ok', label: t('hm_enemies_down') }) : null,
+        lines: [
+          t('hm_vs', { name: war.opponent }),
+          mineF && t('hm_my_attacks', { done: myAtt.length - planned, n: myAtt.length, max: plan.per_day }),
+          plan?.next_reset && t('hm_reset', { t: fmtLeft(plan.next_reset) }),
+        ],
+      }));
+    }
+  }
+
+  // Hyper Battlefield
+  if (bfR) {
+    const b = bfR.battle;
+    if (!b) tiles.push(homeTile({ href: '#battle/field', art: 'battle', ico: 'flag', title: t('hm_t_field'), lines: [t('hm_no_battle')] }));
+    else {
+      const attacked = b.objectives.filter((o) => o.alert_live);
+      const answer = b.rsvp.mine;
+      const n = b.rsvp.yes.length + b.rsvp.no.length + b.rsvp.none.length;
+      if (attacked.length) todo.push([t('hm_todo_attacked', { name: attacked[0].name }), '#battle/field', 'bad']);
+      if (!answer) todo.push([t('hm_todo_rsvp'), '#battle/field', 'gold']);
+      const post = b.objectives.find((o) => o.id === b.my_post);
+      tiles.push(homeTile({
+        href: '#battle/field', art: 'battle', ico: 'flag', title: t('hm_t_field'),
+        tone: attacked.length ? 'bad' : !answer ? 'gold' : 'cyan',
+        big: b.rsvp.yes.length, label: t('hm_in_battle', { n }),
+        side: meter(b.rsvp.yes.length, n || 1, { tone: 'ok' }),
+        lines: [
+          b.title,
+          b.starts_at && fmtIn(b.starts_at),
+          answer ? t(answer === 'yes' ? 'hm_rsvp_yes' : 'hm_rsvp_no') : null,
+          post && t('hm_post', { name: post.name }),
+        ],
+      }));
+    }
+  }
+
+  // Planet War
+  if (pwR) {
+    const e = pwR.event;
+    if (!e) tiles.push(homeTile({ href: '#battle/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'), lines: [t('hm_no_pw')] }));
+    else {
+      const open = e.losses.filter((l) => !l.retake_by);
+      const rank = e.scores.findIndex((s) => s.ours) + 1;
+      if (open.length) todo.push([t('hm_todo_retake', { n: open.length }), '#battle/planets', 'bad']);
+      if (!e.mine) todo.push([t('hm_todo_occupy'), '#battle/planets', 'gold']);
+      tiles.push(homeTile({
+        href: '#battle/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'),
+        tone: open.length ? 'bad' : !e.mine ? 'gold' : 'cyan',
+        big: e.holding.length, label: t('hm_holding'),
+        side: e.mine ? ring(e.mine.started_at, e.mine.ends_at, fmtShort(e.mine.ends_at), { size: 48 }) : planetIcon(1, 42),
+        lines: [
+          e.mine ? t('hm_my_planet', { level: e.mine.level }) : t('hm_no_planet'),
+          rank ? t('hm_rank', { n: rank, total: e.scores.length }) : null,
+          open.length ? t('hm_losses', { n: open.length }) : null,
+        ],
+      }));
+    }
+  }
+
+  // Chat
+  if (chat) {
+    for (const c of chat.channels) if (c.last && !(c.id in chatSeen())) markSeen(c.id, c.last.id);
+    const unread = chat.channels.reduce((s, c) => s + c.unread, 0);
+    const latest = chat.channels.filter((c) => c.last).sort((a, b) => b.last.id - a.last.id)[0];
+    const target = chat.channels.find((c) => c.unread) || latest;
+    tiles.push(homeTile({
+      href: target ? `#chat/${target.slug}` : '#chat', ico: 'chat', title: t('tab_chat'),
+      tone: unread ? 'cyan' : 'idle', big: unread, label: t('hm_unread'),
+      lines: [
+        latest && h('span', { class: 'hm-quote' }, avatar(latest.last.username, { size: 's' }),
+          h('span', {}, h('b', {}, latest.last.username), ` · ${t(`ch_${latest.slug}`)}`, h('br'), latest.last.body || (latest.last.image ? '📷' : ''))),
+        latest && h('small', { class: 'muted' }, fmtDate(latest.last.created_at)),
+        !latest && t('hm_no_msg'),
+      ],
+    }));
+  }
+
+  // Guild
+  if (members) {
+    const active = members.filter((m) => m.status === 'active');
+    const pending = members.filter((m) => m.status === 'pending');
+    const next = rem?.reminders?.[0];
+    if (pending.length && isOfficer()) todo.push([t('hm_todo_pending', { n: pending.length }), '#guild', 'gold']);
+    tiles.push(homeTile({
+      href: '#guild', ico: 'users', title: t('tab_guild'), tone: pending.length && isOfficer() ? 'gold' : 'idle',
+      big: active.length, label: t('hm_members'),
+      side: meter(active.filter((m) => m.has_push).length, active.length || 1, { tone: 'cyan', label: t('hm_push') }),
+      lines: [
+        pending.length && isOfficer() ? t('hm_pending', { n: pending.length }) : null,
+        next ? t('hm_next_reminder', { title: next.title, when: fmtDate(next.fire_at) }) : null,
+      ],
+    }));
+  }
+
+  // Builds
+  if (setups) {
+    const mine = setups.members.find((m) => m.id === me);
+    const n = mine?.setups.length || 0;
+    const best = Math.max(0, ...(mine?.setups || []).map((s) => s.power || 0));
+    tiles.push(homeTile({
+      href: '#builds', ico: 'star', title: t('tab_builds'), tone: n ? 'idle' : 'gold',
+      big: `${n}/${setups.slots}`, label: t('hm_formations'),
+      side: pips(n, setups.slots, 'ok'),
+      lines: [best ? t('hm_best', { p: fmtPower(best) }) : t('hm_no_setup')],
+    }));
+  }
+
+  const order = { bad: 0, gold: 1 };
+  todo.sort((a, b) => (order[a[2]] ?? 2) - (order[b[2]] ?? 2));
+  show(
+    h('header', { class: 'hm-hello' },
+      avatar(state.me.username, { role: state.me.role }),
+      h('div', {}, h('h1', {}, t('hm_hello', { name: state.me.username })), h('small', { class: 'muted' }, state.config.guildName))),
+    h('section', { class: 'hm-todo' },
+      h('h2', {}, titled('bolt', t('hm_for_you'))),
+      todo.length
+        ? h('ul', {}, todo.map(([text, href, tone]) => h('li', {}, h('a', { href, class: `hm-todo-${tone}` }, glyph(tone === 'bad' ? 'alarm' : 'bolt'), h('span', {}, text), h('i', { 'aria-hidden': 'true' }, '›')))))
+        : h('p', { class: 'muted' }, glyph('check', 'hm-ok'), t('hm_all_clear'))),
+    h('div', { class: 'hm-grid' }, tiles),
+  );
 }
 
 // ---------- help ----------
@@ -1391,6 +1589,7 @@ async function viewChat() {
     api('GET', `/api/channels/${ch.id}/messages`), api('GET', '/api/chat-rules'), state.members.length ? null : loadMembers()]);
   if (state.tab !== 'chat') return;
   oldestId = messages[0]?.id;
+  markSeen(ch.id, messages.at(-1)?.id);
   $messages = h('div', { class: 'messages' });
   $pins = h('details', { class: 'pins', hidden: true });
   const draftKey = `draft:${ch.slug}`;
@@ -1541,6 +1740,7 @@ function onMessage(m) {
   $messages.querySelector('.empty')?.remove();
   $messages.append(messageEl(m, lastShown));
   lastShown = m;
+  markSeen(ch.id, m.id);
   if (nearBottom || m.user_id === state.me.id) $messages.scrollTop = $messages.scrollHeight;
 }
 
