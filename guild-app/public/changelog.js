@@ -6,6 +6,14 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 17, date: '2026-12-21',
+    items: [
+      { icon: 'star',
+        en: 'New app icon: the Conquérant. To see it on your home screen, remove the app and add it again.',
+        fr: 'Nouvelle icône de l\'appli : le Conquérant. Pour la voir sur ton écran d\'accueil, retire l\'appli et ajoute-la de nouveau.' },
+    ],
+  },
+  {
     v: 16, date: '2026-12-21',
     items: [
       { icon: 'sword',
