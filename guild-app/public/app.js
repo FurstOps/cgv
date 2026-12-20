@@ -1,5 +1,6 @@
 import { t, setLang, errorText, LANGS, uiLang, BRIEFS, brief } from './i18n.js';
 import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
+import { CHANGES, VERSION, itemText } from './changelog.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
 const TABS = ['home', 'help', 'events', 'builds', 'chat', 'guild'];
@@ -93,6 +94,9 @@ async function boot() {
   if (TABS.includes(tab)) state.tab = tab;
   routeSub(tab, sub);
   render();
+  checkVersion(state.config.version);
+  // Opened from the "new version" notification.
+  if (location.hash === '#whatsnew') { if (state.me?.status === 'active') openWhatsNew(CHANGES.slice(0, 3)); history.replaceState(null, '', '#home'); }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { location.hash = e.data.go.replace(/^\/?#?/, ''); } });
@@ -121,6 +125,7 @@ async function loadMe() {
   if (tz && state.me.status === 'active') api('PATCH', '/api/me', { tz }).catch(() => {});
 }
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#whatsnew') { if (state.me?.status === 'active') openWhatsNew(CHANGES.slice(0, 3)); history.replaceState(null, '', `#${state.tab}`); return; }
   const [tab, sub] = parseHash();
   if (!TABS.includes(tab)) return;
   routeSub(tab, sub);
@@ -133,6 +138,7 @@ function render() {
   renderShell();
   connectEvents();
   syncPush();
+  showNewsOnce();
 }
 
 // ---------- sign in / join ----------
@@ -238,6 +244,46 @@ function renderTab() {
   ({ home: viewHome, help: viewHelp, events: viewEvents, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
 }
 
+// ---------- new versions ----------
+// The server says which version it runs (on each live-updates connection and in /api/config). When it is newer
+// than the code loaded in this phone, a banner offers to reload. After the reload, "What's new" sums up the changes.
+function checkVersion(v) {
+  if (!(v > VERSION) || document.querySelector('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar', role: 'status' },
+    glyph('star', 'upd-ico'),
+    h('span', { class: 'grow' }, h('b', {}, t('upd_ready', { v })), h('small', {}, t('upd_hint'))),
+    h('button', { class: 'btn primary', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+      location.reload();
+    } }, t('upd_now')));
+  document.body.append(bar);
+}
+// A phone left in the background loses the live connection: ask again when the app comes back to the screen.
+let versionAsked = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || Date.now() - versionAsked < 60000) return;
+  versionAsked = Date.now();
+  fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => checkVersion(c.version)).catch(() => {});
+});
+// Shown once per version and per phone. A phone that never saw it gets the last versions (at most 3).
+function showNewsOnce() {
+  const seen = Number(localStorage.getItem('seenVersion')) || 0;
+  if (seen >= VERSION) return;
+  const news = CHANGES.filter((c) => c.v > seen).slice(0, 3);
+  localStorage.setItem('seenVersion', String(VERSION));
+  if (location.hash !== '#whatsnew' && news.length) openWhatsNew(news);
+}
+function openWhatsNew(entries) {
+  localStorage.setItem('seenVersion', String(VERSION));
+  sheet(t('wn_title'), (close) => [
+    ...entries.map((c) => h('section', { class: 'wn-version' },
+      h('h3', {}, t('wn_version', { v: c.v }), ' ', h('small', { class: 'muted' }, new Date(c.date + 'T12:00:00').toLocaleDateString(uiLang, { day: 'numeric', month: 'long', year: 'numeric' }))),
+      h('ul', { class: 'wn-list' }, c.items.map((it) => h('li', {}, glyph(it.icon || 'star', 'wn-ico'), h('span', {}, itemText(it, uiLang))))))),
+    h('button', { class: 'btn primary wide', onclick: close }, t('wn_ok')),
+  ]);
+}
+
 // ---------- live updates ----------
 let events;
 function connectEvents() {
@@ -247,6 +293,7 @@ function connectEvents() {
   let homeTimer;
   const refreshHome = () => { if (state.tab !== 'home' || homeTimer) return; homeTimer = setTimeout(() => { homeTimer = null; if (state.tab === 'home' && !document.querySelector('dialog[open]')) renderTab(); }, 1500); };
   const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else { setBadge(tab, true); refreshHome(); } };
+  events.addEventListener('version', (e) => checkVersion(JSON.parse(e.data).v));
   events.addEventListener('help', refresh('help'));
   events.addEventListener('war', (e) => {
     const d = JSON.parse(e.data);
@@ -2054,7 +2101,7 @@ function settingsSection() {
   const me = state.me;
   const save = (body) => act(async () => { state.me = (await api('PATCH', '/api/me', body)).user; setLang(state.me.lang); if (body.lang) renderShell(); });
   const toggle = (label, checked, onchange) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked, onchange }), h('span', {}, label));
-  const cats = ['help', 'war', 'reminders', 'mentions', 'chat', ...(isOfficer() ? ['admin'] : [])];
+  const cats = ['help', 'war', 'reminders', 'mentions', 'chat', 'updates', ...(isOfficer() ? ['admin'] : [])];
   const on = (k) => (k === 'chat' ? me.notify.chat === true : me.notify[k] !== false);
   const blocked = pushSupported() && Notification.permission === 'denied';
   return h('section', {}, h('h2', {}, t('settings')),
@@ -2077,6 +2124,9 @@ function settingsSection() {
       state.translate
         ? toggle(t('auto_translate'), me.auto_translate, (e) => save({ auto_translate: e.target.checked })())
         : h('p', { class: 'muted' }, t('translate_off'))),
+    h('div', { class: 'card row' },
+      h('span', { class: 'grow' }, t('wn_title'), h('small', { class: 'muted' }, t('app_version', { v: VERSION }))),
+      h('button', { class: 'btn', onclick: () => openWhatsNew(CHANGES) }, t('wn_open'))),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: openPasswordSheet }, t('change_password')),
       h('button', { class: 'btn', onclick: signOut }, t('sign_out')),

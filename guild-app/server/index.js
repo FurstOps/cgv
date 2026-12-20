@@ -10,6 +10,7 @@ import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
 import { mountPlanets } from './planets.js';
 import { POWERS, can, powersOf, powerTable, savePowerTable } from './powers.js';
+import { CHANGES, VERSION, itemText } from '../public/changelog.js';
 import { mountWarPlan, MAX_FIGHTERS, addSlots, nextEnemyPos, fighters, enemyLabel } from './warplan.js';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -143,7 +144,7 @@ const publicUser = (u) => ({
 
 // ---------- public ----------
 app.get('/api/config', (req, res) => {
-  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0, address: PUBLIC_ADDRESS });
+  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0, address: PUBLIC_ADDRESS, version: VERSION });
 });
 
 app.get('/manifest.webmanifest', (req, res) => {
@@ -236,7 +237,7 @@ app.get('/api/me', auth, (req, res) => {
   });
 });
 
-const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin'];
+const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin', 'updates'];
 app.patch('/api/me', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(b.lang, req.user.id);
@@ -283,7 +284,8 @@ app.post('/api/push/test', active, async (req, res) => {
 app.get('/api/events', active, (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
-  res.write('retry: 3000\n\n');
+  // Sent on every (re)connect: after a restart on a new version, open apps see it and offer to update.
+  res.write(`retry: 3000\nevent: version\ndata: ${JSON.stringify({ v: VERSION })}\n\n`);
   const uid = req.user.id;
   if (!streams.has(uid)) streams.set(uid, new Set());
   streams.get(uid).add(res);
@@ -922,7 +924,27 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'server_error' });
 });
 
+// The first start on a new version tells members by push what changed (once per version).
+function announceVersion() {
+  const last = Number(getSetting('announced_version') || 0);
+  if (last >= VERSION) return;
+  setSetting('announced_version', String(VERSION));
+  if (userCount() === 0) return;
+  const entry = CHANGES[0];
+  const members = db.prepare("SELECT id, lang FROM users WHERE status = 'active'").all();
+  // One push per language so each member reads the first change in their own words.
+  const byLang = new Map();
+  for (const u of members) { const l = entry.items[0][u.lang] ? u.lang : 'en'; byLang.set(l, [...(byLang.get(l) || []), u.id]); }
+  for (const [lang, ids] of byLang) {
+    const title = lang === 'fr' ? `${GUILD_SHORT} Ops : version ${VERSION}` : `${GUILD_SHORT} Ops: version ${VERSION}`;
+    const more = entry.items.length - 1;
+    const body = itemText(entry.items[0], lang) + (more > 0 ? (lang === 'fr' ? ` (+${more} nouveauté${more > 1 ? 's' : ''})` : ` (+${more} more)`) : '');
+    notify(ids, 'updates', null, {}, { raw: [title, body], tag: `version-${VERSION}`, url: '/#whatsnew', ttl: 86400 }).catch(() => {});
+  }
+}
+
 app.listen(PORT, () => {
-  console.log(`${GUILD_NAME} Ops listening on port ${PORT}`);
+  console.log(`${GUILD_NAME} Ops v${VERSION} listening on port ${PORT}`);
   if (userCount() === 0) console.log(`\n  No account yet. Create the leader account with this setup code: ${setupCode}\n`);
+  announceVersion();
 });

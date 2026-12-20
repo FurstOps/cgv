@@ -80,6 +80,16 @@ L'interface existe en anglais et en français. Pour ajouter une langue, copie le
 - Toutes les données (base SQLite et captures d'écran) sont dans le volume Docker `guild-data`. Sauvegarde ce volume.
 - Mise à jour : remplace les fichiers puis relance `docker compose up -d --build`. Les données sont conservées.
 
+### Annoncer une nouvelle version
+
+Avant chaque mise à jour, ajoute une entrée **en tête** de `public/changelog.js` avec le numéro suivant (`v`), la date et quelques phrases courtes en anglais et en français. C'est ce numéro qui fait la version de l'appli :
+
+- les membres qui ont l'appli ouverte voient un bandeau « La version N est sortie » avec un bouton **Mettre à jour** ;
+- au premier démarrage du serveur sur cette version, les membres qui ont les notifications reçoivent une notification avec la première nouveauté (réglage « Nouvelles versions de l'appli », coupable par chacun) ;
+- après la mise à jour, chaque téléphone affiche une fois la fenêtre **Nouveautés** ; l'historique complet reste dans Guilde > Réglages.
+
+Sans nouvelle entrée, rien n'est annoncé.
+
 ## Développement
 
 ```
