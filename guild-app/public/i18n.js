@@ -28,7 +28,7 @@ const en = {
   vs_live: 'Live', vs_rsvp_in: 'in', vs_rsvp_out: 'out', vs_rsvp_none: 'no answer',
   vs_in_guild: 'in the guild', vs_total_power: 'total power', vs_in_app: 'in the app', vs_app_coverage: 'Guild members using the app',
   // tabs
-  tab_help: 'Help', tab_war: 'War', tab_battle: 'Battle', tab_builds: 'Builds', tab_chat: 'Chat', tab_guild: 'Guild',
+  tab_help: 'Help', tab_events: 'Events', ev_sub_war: 'Guild War', ev_sub_field: 'Battlefield', ev_sub_planets: 'Planet War', tab_war: 'War', tab_battle: 'Battle', tab_builds: 'Builds', tab_chat: 'Chat', tab_guild: 'Guild',
   // sign in
   sign_in: 'Sign in', join: 'Join the guild', create_guild: 'Create the leader account',
   username: 'In-game name', username_hint: 'Use exactly the name you have in Wing Fighter. An officer checks it against the guild roster.',
@@ -283,7 +283,7 @@ const fr = {
   vs_war_progress: '{n} ennemis sur {total} tombés', vs_still_up: 'encore debout', vs_items_down: 'objet tombé', vs_need_players: 'à attribuer',
   vs_live: 'En cours', vs_rsvp_in: 'présents', vs_rsvp_out: 'absents', vs_rsvp_none: 'sans réponse',
   vs_in_guild: 'dans la guilde', vs_total_power: 'puissance totale', vs_in_app: "dans l'appli", vs_app_coverage: "Membres de la guilde sur l'appli",
-  tab_help: 'Aide', tab_war: 'Guerre', tab_battle: 'Bataille', tab_builds: 'Configs', tab_chat: 'Tchat', tab_guild: 'Guilde',
+  tab_help: 'Aide', tab_events: 'Events', ev_sub_war: 'Guerre de guilde', ev_sub_field: 'Bataille', ev_sub_planets: 'Planètes', tab_war: 'Guerre', tab_battle: 'Bataille', tab_builds: 'Configs', tab_chat: 'Tchat', tab_guild: 'Guilde',
   sign_in: 'Se connecter', join: 'Rejoindre la guilde', create_guild: 'Créer le compte du chef',
   username: 'Nom en jeu', username_hint: 'Mets exactement ton nom dans Wing Fighter. Un officier le compare à la liste de la guilde.',
   password: 'Mot de passe', password_hint: 'Au moins 8 caractères.',

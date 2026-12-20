@@ -71,7 +71,7 @@ export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail,
     ).all(w.id, warDay(), rosterRow.id).map(enemyLabel);
     if (!targets.length) return;
     notify([acc.id], 'war', 'plan', { name: me.username, targets: targets.join(', '), n: targets.length, max: ATTACKS_PER_DAY },
-      { urgent: true, url: '/#war', tag: 'war-plan' });
+      { urgent: true, url: '/#events/war', tag: 'war-plan' });
   }
 
   app.post('/api/war/:id/attacks', officer, (req, res) => {

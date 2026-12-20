@@ -63,7 +63,7 @@ export function parseScoreLine(line) {
 }
 
 export function mountPlanets(app, { active, officer, isOfficer, broadcast, str, fail, guildName, nameKey }) {
-  const url = '/#battle/planets';
+  const url = '/#events/planets';
   const activeEvent = () => db.prepare("SELECT * FROM pw_events WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
   const eventById = (id) => db.prepare("SELECT * FROM pw_events WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
   const occById = (id) => {

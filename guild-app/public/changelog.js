@@ -6,6 +6,14 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 16, date: '2026-12-21',
+    items: [
+      { icon: 'sword',
+        en: 'War and Battle are now one Events tab, with a sub-tab for each event: Guild War, Battlefield and Planet War.',
+        fr: 'Guerre et Bataille forment maintenant un seul onglet Events, avec un sous-onglet par événement : Guerre de guilde, Bataille et Planètes.' },
+    ],
+  },
+  {
     v: 15, date: '2026-12-21',
     items: [
       { icon: 'megaphone',
