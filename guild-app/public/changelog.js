@@ -6,6 +6,20 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 18, date: '2026-12-21',
+    items: [
+      { icon: 'star',
+        en: 'The app is now called Wing Fighter Guild.',
+        fr: 'L\'appli s\'appelle maintenant Wing Fighter Guild.' },
+      { icon: 'users',
+        en: 'Recruiting codes are posted in the guild chat, so they now last 1 hour and the message names the new player.',
+        fr: 'Les codes de recrutement sont postés dans le chat de guilde : ils durent maintenant 1 h et le message nomme le nouveau joueur.' },
+      { icon: 'crown',
+        en: 'Officers can "Reset access" for a member: signed out everywhere, and a new code to choose a new password.',
+        fr: 'Les officiers peuvent « Réinitialiser l\'accès » d\'un membre : déconnecté partout, et un nouveau code pour choisir un mot de passe.' },
+    ],
+  },
+  {
     v: 17, date: '2026-12-21',
     items: [
       { icon: 'star',

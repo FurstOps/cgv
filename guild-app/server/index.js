@@ -16,6 +16,9 @@ import { mountWarPlan, MAX_FIGHTERS, addSlots, nextEnemyPos, fighters, enemyLabe
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
 const GUILD_SHORT = process.env.GUILD_SHORT || 'MPE';
+// The app's own name, shown on phones and in notifications. APP_SHORT goes in the game-chat message, which is short.
+const APP_NAME = process.env.APP_NAME || 'Wing Fighter Guild';
+const APP_SHORT = process.env.APP_SHORT || 'WFG';
 // The short address recruits type by hand (e.g. mpe.furst-ops.com). Empty: the address the app is opened at.
 const PUBLIC_ADDRESS = (process.env.PUBLIC_ADDRESS || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -144,12 +147,12 @@ const publicUser = (u) => ({
 
 // ---------- public ----------
 app.get('/api/config', (req, res) => {
-  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0, address: PUBLIC_ADDRESS, version: VERSION });
+  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0, address: PUBLIC_ADDRESS, appName: APP_NAME, appShort: APP_SHORT, version: VERSION });
 });
 
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json').json({
-    name: `${GUILD_NAME} Ops`, short_name: GUILD_SHORT, start_url: '/', scope: '/', display: 'standalone',
+    name: APP_NAME, short_name: 'WF Guild', start_url: '/', scope: '/', display: 'standalone',
     background_color: '#0b1a2e', theme_color: '#0b1a2e',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -175,6 +178,15 @@ app.post('/api/register', (req, res) => {
       if (!crypto.timingSafeEqual(a, b)) fail(403, 'bad_code');
     } else {
       invite = openInvite(code) || fail(403, 'bad_code');
+      if (invite.reset_user_id) {
+        // Access reset: the member keeps their account, gets the new password, and every other session ends.
+        const u = db.prepare("SELECT * FROM users WHERE id = ? AND status = 'active'").get(invite.reset_user_id) || fail(403, 'bad_code');
+        db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(password), u.id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+        db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(invite.id);
+        audit(u.username, 'access_reset_used');
+        return Number(u.id);
+      }
       // An officer made this code for one recruit by name: that name is used and no approval is needed.
       if (invite.name) username = invite.name;
     }
@@ -209,7 +221,7 @@ app.post('/api/invite/check', (req, res) => {
   limit(`chk:${req.ip}`, 20, 600e3);
   if (userCount() === 0) fail(403, 'bad_code');
   const invite = openInvite(str(req.body?.code, 64)) || fail(403, 'bad_code');
-  res.json({ name: invite.name || null });
+  res.json({ name: invite.name || null, reset: !!invite.reset_user_id });
 });
 
 app.post('/api/login', (req, res) => {
@@ -459,15 +471,16 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 app.get('/api/invites', need('recruit'), (req, res) => {
   res.json({
     invites: db.prepare(
-      `SELECT i.id, i.code, i.name, i.expires_at, i.max_uses, i.uses, u.username AS created_by FROM invites i
+      `SELECT i.id, i.code, i.name, i.reset_user_id IS NOT NULL AS reset, i.expires_at, i.max_uses, i.uses, u.username AS created_by FROM invites i
        JOIN users u ON u.id = i.created_by WHERE i.revoked = 0 AND i.expires_at > ? AND i.uses < i.max_uses ORDER BY i.id DESC`
     ).all(now()),
   });
 });
 // With a name: a 6-digit code for that one recruit, easy to type from the game chat, and the name joins the roster.
 // Without: the older multi-use code, whose sign-ups wait for an officer.
+// Codes are posted in the game chat, which the whole guild reads: a named code lasts 1 hour unless asked otherwise.
 app.post('/api/invites', need('recruit'), (req, res) => {
-  const hours = int(req.body?.hours, 1, 168, 48);
+  const hours = int(req.body?.hours, 1, 168, req.body?.name !== undefined ? 1 : 48);
   const name = str(req.body?.name, 32).replace(/[\u0000-\u001f\u007f]/g, '');
   if (req.body?.name !== undefined && name.length < 2) fail(400, 'name_too_short');
   const maxUses = name ? 1 : int(req.body?.max_uses, 1, 20, 1);
@@ -498,6 +511,30 @@ app.post('/api/invites', need('recruit'), (req, res) => {
   audit(req.user.username, 'created_invite', name);
   broadcast('members');
   res.json({ code, name: name || null, expires_at: now() + hours * 3600e3 });
+});
+// Reset access: someone used a member's code before them, or a member forgot their password.
+// All their sessions and their password end now; a new 1-hour code lets the real player set a new password.
+app.post('/api/members/:id/reset-access', need('recruit'), (req, res) => {
+  const t = target(req.params.id);
+  if (t.status !== 'active') fail(400, 'bad_target');
+  if (t.id !== req.user.id && (t.role === 'leader' || (t.role === 'officer' && req.user.role !== 'leader'))) fail(403, 'leader_only');
+  const hours = int(req.body?.hours, 1, 48, 1);
+  const code = tx(() => {
+    db.prepare('UPDATE invites SET revoked = 1 WHERE reset_user_id = ? AND revoked = 0').run(t.id);
+    let c;
+    do c = String(crypto.randomInt(100000, 1000000));
+    while (db.prepare('SELECT 1 FROM invites WHERE code = ?').get(c) && !db.prepare('DELETE FROM invites WHERE code = ? AND (revoked = 1 OR expires_at < ? OR uses >= max_uses)').run(c, now()).changes);
+    db.prepare('INSERT INTO invites (code, name, reset_user_id, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?, 1)')
+      .run(c, t.username, t.id, req.user.id, now(), now() + hours * 3600e3);
+    // The old password stops working too, so whoever took the account cannot sign in again.
+    db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(crypto.randomBytes(24).toString('hex')), t.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(t.id);
+    return c;
+  });
+  closeStreams(t.id);
+  audit(req.user.username, 'access_reset', t.username);
+  broadcast('members');
+  res.json({ code, name: t.username, reset: true, expires_at: now() + hours * 3600e3 });
 });
 app.delete('/api/invites/:id', need('recruit'), (req, res) => {
   db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(Number(req.params.id));
@@ -936,7 +973,7 @@ function announceVersion() {
   const byLang = new Map();
   for (const u of members) { const l = entry.items[0][u.lang] ? u.lang : 'en'; byLang.set(l, [...(byLang.get(l) || []), u.id]); }
   for (const [lang, ids] of byLang) {
-    const title = lang === 'fr' ? `${GUILD_SHORT} Ops : version ${VERSION}` : `${GUILD_SHORT} Ops: version ${VERSION}`;
+    const title = lang === 'fr' ? `${APP_NAME} : version ${VERSION}` : `${APP_NAME}: version ${VERSION}`;
     const more = entry.items.length - 1;
     const body = itemText(entry.items[0], lang) + (more > 0 ? (lang === 'fr' ? ` (+${more} nouveauté${more > 1 ? 's' : ''})` : ` (+${more} more)`) : '');
     notify(ids, 'updates', null, {}, { raw: [title, body], tag: `version-${VERSION}`, url: '/#whatsnew', ttl: 86400 }).catch(() => {});
@@ -944,7 +981,7 @@ function announceVersion() {
 }
 
 app.listen(PORT, () => {
-  console.log(`${GUILD_NAME} Ops v${VERSION} listening on port ${PORT}`);
+  console.log(`${APP_NAME} (${GUILD_NAME}) v${VERSION} listening on port ${PORT}`);
   if (userCount() === 0) console.log(`\n  No account yet. Create the leader account with this setup code: ${setupCode}\n`);
   announceVersion();
 });

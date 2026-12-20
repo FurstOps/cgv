@@ -170,6 +170,8 @@ if (!hasColumn('messages', 'pinned_at')) db.exec('ALTER TABLE messages ADD COLUM
 if (!hasColumn('users', 'tz')) db.exec('ALTER TABLE users ADD COLUMN tz TEXT');
 // An invite made for one recruit by name: the code alone lets them in, no approval step.
 if (!hasColumn('invites', 'name')) db.exec('ALTER TABLE invites ADD COLUMN name TEXT');
+// A code that gives an existing member a new password (account taken by someone else, password forgotten).
+if (!hasColumn('invites', 'reset_user_id')) db.exec('ALTER TABLE invites ADD COLUMN reset_user_id INTEGER');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();

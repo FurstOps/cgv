@@ -1,4 +1,4 @@
-# Guild Ops
+# Wing Fighter Guild
 
 Appli web installable (PWA) pour coordonner une guilde Wing Fighter, hébergée sur ton NAS.
 
@@ -47,9 +47,10 @@ Le NAS doit aussi pouvoir sortir sur Internet : les notifications passent par le
 
 Le chat du jeu n'ouvre pas les liens : tout se fait avec une adresse et un code tapés à la main.
 
-1. Un officier (onglet Guilde > **Recruter un joueur**) tape le pseudo en jeu du nouveau. L'appli donne un **code à 6 chiffres** valable 48 h et un message prêt à coller dans le chat du jeu, dans la langue choisie (une version avec l'adresse espacée existe si le jeu masque les adresses). Le pseudo est ajouté à la Liste en jeu.
+1. Un officier (onglet Guilde > **Recruter un joueur**) tape le pseudo en jeu du nouveau. L'appli donne un **code à 6 chiffres** valable 1 h (le chat de guilde est lu par tous) et un message de moins de 125 caractères, avec le pseudo, prêt à coller dans le chat du jeu, dans la langue choisie (une version avec l'adresse espacée existe si le jeu masque les adresses). Le pseudo est ajouté à la Liste en jeu.
 2. Le nouveau tape l'adresse dans son navigateur, entre le code, choisit un mot de passe : il est dedans, sans validation (le code nominatif vaut validation).
 3. Quand un joueur quitte la guilde, un officier touche sa ligne dans la Liste en jeu > **A quitté la guilde** : il sort de la liste, perd l'accès à l'appli (session, notifications, cibles) et ses codes ne marchent plus.
+4. Si quelqu'un a utilisé le code d'un autre, ou si un membre a oublié son mot de passe : onglet Guilde > le membre > **Réinitialiser l'accès**. Il est déconnecté partout et reçoit un nouveau code d'1 h pour choisir un nouveau mot de passe.
 
 L'adresse affichée dans le message vient de `PUBLIC_ADDRESS` dans le `.env` (ex. `PUBLIC_ADDRESS=guilde.tailb7ec3b.ts.net`), sinon de l'adresse où l'officier a ouvert l'appli.
 

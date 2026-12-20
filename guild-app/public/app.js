@@ -88,7 +88,7 @@ const chips = (name, options, selected) =>
 // ---------- boot ----------
 async function boot() {
   state.config = await api('GET', '/api/config');
-  document.title = `${state.config.guildShort} Ops`;
+  document.title = state.config.appName || 'Wing Fighter Guild';
   try { await loadMe(); } catch { state.me = null; }
   const [tab, sub] = parseHash();
   if (TABS.includes(tab)) state.tab = tab;
@@ -178,7 +178,7 @@ function renderAuth(mode, invite) {
     render();
   }) },
     joining && !invite && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
-    named ? h('p', { class: 'welcome' }, h('b', {}, t('welcome_name', { name: invite.name })), h('br'), h('small', { class: 'muted' }, t('welcome_hint')))
+    named ? h('p', { class: 'welcome' }, h('b', {}, t(invite.reset ? 'welcome_back' : 'welcome_name', { name: invite.name })), h('br'), h('small', { class: 'muted' }, t(invite.reset ? 'welcome_back_hint' : 'welcome_hint')))
       : field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
     field(t('password'), h('input', { name: 'password', type: 'password', required: true, minLength: joining ? 8 : 1, autocomplete: joining ? 'new-password' : 'current-password' }), joining && t('password_hint')),
     h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : named ? t('join_enter') : t('join')) : t('sign_in')),
@@ -1845,6 +1845,13 @@ async function viewGuildMain(nav) {
   // Removing an officer stays with the leader, whatever the powers say.
   const canDrop = (role) => role !== 'leader' && (role === 'member' ? can('departures') : state.me.role === 'leader');
 
+  // Someone took a member's account with their code, or they forgot their password: a new 1-hour code.
+  const canReset = (m) => can('recruit') && (m.id === state.me.id || m.role === 'member' || (m.role === 'officer' && state.me.role === 'leader'));
+  const resetAccess = (m) => act(async () => {
+    if (!confirm(t('reset_confirm', { name: m.username }))) return;
+    openRecruitSheet(await api('POST', `/api/members/${m.id}/reset-access`));
+    renderTab();
+  });
   const memberRow = (m) => {
     const canRemove = m.id !== state.me.id && canDrop(m.role);
     return h('details', { class: 'member' },
@@ -1853,8 +1860,9 @@ async function viewGuildMain(nav) {
         h('span', { class: `grow role-${m.role}` }, m.username),
         officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
         h('span', { class: 'muted' }, t(`role_${m.role}`))),
-      canRemove ? h('div', { class: 'row wrap' },
-        h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
+      canRemove || canReset(m) ? h('div', { class: 'row wrap' },
+        canReset(m) && h('button', { class: 'btn', onclick: resetAccess(m) }, t('reset_access')),
+        canRemove && h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
   };
 
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
@@ -1886,7 +1894,7 @@ async function viewGuildMain(nav) {
     recruiter && h('section', {},
       h('button', { class: 'btn primary wide', onclick: () => openRecruitSheet() }, t('recruit')),
       named.length ? h('div', { class: 'card list' }, named.map((i) => h('div', { class: 'row' },
-        h('span', { class: 'grow' }, h('b', { class: 'code' }, i.code), ' ', h('span', { class: 'muted' }, t('invite_for', { name: i.name }))),
+        h('span', { class: 'grow' }, h('b', { class: 'code' }, i.code), ' ', h('span', { class: 'muted' }, t(i.reset ? 'reset_for' : 'invite_for', { name: i.name })), ' ', h('small', { class: 'muted' }, t('expires_in', { t: fmtLeft(i.expires_at) }))),
         h('button', { class: 'btn', onclick: () => openRecruitSheet(i) }, t('show_message')),
         h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke'))))) : null),
 
@@ -1987,28 +1995,32 @@ function openRecruitSheet(existing) {
     const box = h('div');
     const fill = () => {
       const l = langPick.value; localStorage.recruitLang = l;
-      const vars = { guild: state.config.guildShort, code: inv.code, h: hours };
+      const vars = { name: inv.name, guild: state.config.appShort || 'WFG', code: inv.code, h: hours };
       const msg = brief(l, { ...vars, addr }), alt = brief(l, { ...vars, addr: spaced });
+      const len = [...msg].length;
       box.replaceChildren(
         h('p', { class: 'big-code' }, inv.code),
         h('p', {}, t('recruit_paste', { name: inv.name })),
         h('p', { class: 'brief' }, msg),
+        // The game chat cuts messages at about 125 characters.
+        len > 125 ? h('p', { class: 'tag warn' }, t('brief_too_long', { n: len })) : '',
         h('button', { class: 'btn primary wide', type: 'button', onclick: () => copyText(msg) }, t('copy_message')),
         h('p', { class: 'muted' }, t('recruit_spelled')),
         h('p', { class: 'brief' }, alt),
         h('button', { class: 'btn wide', type: 'button', onclick: () => copyText(alt) }, t('copy_message')),
-        h('p', { class: 'muted' }, t('recruit_steps')));
+        h('p', { class: 'muted' }, t(inv.reset ? 'reset_steps' : 'recruit_steps')),
+        h('p', { class: 'muted' }, t('recruit_public')));
     };
     langPick.onchange = fill;
     fill();
     return [field(t('recruit_lang'), langPick), box, h('button', { class: 'btn quiet wide', type: 'button', onclick: close }, t('close_call'))];
   };
-  if (existing) return sheet(t('recruit_ready', { name: existing.name }), (close) => showCode(close, existing));
+  if (existing) return sheet(t(existing.reset ? 'reset_ready' : 'recruit_ready', { name: existing.name }), (close) => showCode(close, existing));
   sheet(t('recruit'), (close) => {
     const wrap = h('div');
     const form = h('form', { onsubmit: act(async (e) => {
       const name = new FormData(e.target).get('name');
-      const inv = await api('POST', '/api/invites', { name, hours: 48 });
+      const inv = await api('POST', '/api/invites', { name, hours: 1 });
       wrap.replaceChildren(...showCode(close, inv));
       renderTab();
     }) },
