@@ -57,6 +57,8 @@ async function run() {
 
   // accounts
   assert.equal((await anon.ok('GET', '/api/config')).needsSetup, true);
+  const { VERSION } = await import('../public/changelog.js');
+  assert.equal((await anon.ok('GET', '/api/config')).version, VERSION);
   await anon.refused(401, 'GET', '/api/me');
   await lead.refused(403, 'POST', '/api/register', { username: 'Trainer', password: 'password1', code: 'wrong' });
   await lead.refused(400, 'POST', '/api/register', { username: 'Trainer', password: 'short', code: 'setup-code' });

@@ -151,3 +151,19 @@ dialog.sheet h2 { color: var(--cyan); }
 .mention-sugg .glyph { width: 20px; height: 20px; color: var(--cyan); }
 .read-only { flex: none; display: flex; align-items: center; gap: .5rem; color: var(--haze); border-top: 1px solid var(--rivet); padding: .8rem 0; margin: 0; font-size: .9rem; }
 .read-only .glyph { width: 18px; height: 18px; color: var(--signal); flex: none; }
+
+/* New version banner and "What's new" */
+.update-bar { position: fixed; z-index: 20; left: .75rem; right: .75rem; top: calc(env(safe-area-inset-top, 0px) + .6rem); display: flex; align-items: center; gap: .7rem;
+  padding: .7rem .8rem; border-radius: 10px; border: 1px solid var(--signal); background: linear-gradient(#173d66, #0d2443);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5), 0 0 14px rgba(247, 207, 79, .35); animation: rise .25s ease-out; max-width: 40rem; margin: 0 auto; }
+.update-bar b { display: block; color: var(--signal); }
+.update-bar small { display: block; color: var(--haze); font-size: .8125rem; }
+.update-bar .btn { flex: none; }
+.update-bar .upd-ico { width: 28px; height: 28px; flex: none; stroke: var(--signal); fill: none; stroke-width: 1.8; }
+.wn-version + .wn-version { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid var(--frame); }
+.wn-version h3 { color: var(--signal); margin: 0 0 .5rem; }
+.wn-version h3 small { font-weight: 400; font-size: .8125rem; }
+.wn-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .6rem; }
+.wn-list li { display: flex; gap: .6rem; align-items: flex-start; line-height: 1.35; }
+.wn-list .wn-ico { width: 22px; height: 22px; flex: none; stroke: var(--cyan); fill: none; stroke-width: 1.8; margin-top: .05rem; }
+.card.row small { display: block; }
