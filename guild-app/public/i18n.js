@@ -7,6 +7,21 @@ export const LANGS = {
 };
 
 const en = {
+  // home
+  tab_home: 'Home', hm_t_field: 'Battlefield', hm_t_planets: 'Planets', hm_free: '{n} free slot(s)', hm_hello: 'Hi {name}', hm_for_you: 'For you now', hm_all_clear: 'Nothing waiting for you. All clear!',
+  hm_in: 'starts in {t}', hm_now: 'under way',
+  hm_todo_help: '{n} call(s) for help still need players', hm_my_call: 'Your call: {n}/{max} on their way', hm_going: 'You are helping on {n} call(s)',
+  hm_no_war: 'No guild war right now.', hm_enemies_down: 'enemies down', hm_vs: 'Against {name}',
+  hm_my_attacks: 'Your attacks today: {done}/{n} done (max {max})', hm_reset: 'Attacks reset in {t}', hm_todo_attacks: '{n} war attack(s) planned for you today',
+  hm_no_battle: 'No battle planned.', hm_in_battle: 'in, out of {n}', hm_rsvp_yes: 'You said: I\'m in', hm_rsvp_no: 'You said: I can\'t',
+  hm_post: 'Your post: {name}', hm_todo_rsvp: 'Say if you take part in the battle', hm_todo_attacked: 'We are under attack at {name}!',
+  hm_no_pw: 'No Planet War right now.', hm_holding: 'planets held', hm_my_planet: 'You hold a level {level} planet',
+  hm_no_planet: 'You hold no planet', hm_rank: 'Guild rank: {n} of {total}', hm_losses: '{n} planet(s) to retake',
+  hm_todo_retake: '{n} planet(s) lost: someone needs to retake them', hm_todo_occupy: 'Occupy a planet for the Planet War',
+  hm_unread: 'new messages', hm_no_msg: 'No message yet.',
+  hm_members: 'members in the app', hm_push: 'Members with notifications on', hm_pending: '{n} waiting for approval',
+  hm_todo_pending: '{n} member(s) waiting for your approval', hm_next_reminder: 'Next reminder: {title}, {when}',
+  hm_formations: 'formations filled in', hm_best: 'Your best power: {p}', hm_no_setup: 'Add your formations so officers can plan',
   // visuals
   vs_open_calls: 'open calls', vs_helpers_on_way: 'on their way', vs_free_slots: 'free slots',
   vs_war_progress: '{n} of {total} enemies down', vs_still_up: 'still up', vs_items_down: 'item down', vs_need_players: 'need players',
@@ -246,6 +261,21 @@ const en = {
 };
 
 const fr = {
+  // accueil
+  tab_home: 'Accueil', hm_t_field: 'Bataille', hm_t_planets: 'Planètes', hm_free: '{n} place(s) libre(s)', hm_hello: 'Salut {name}', hm_for_you: 'Pour toi maintenant', hm_all_clear: 'Rien ne t\'attend. Tout est calme !',
+  hm_in: 'commence dans {t}', hm_now: 'en cours',
+  hm_todo_help: '{n} appel(s) à l\'aide cherchent encore du monde', hm_my_call: 'Ton appel : {n}/{max} en route', hm_going: 'Tu aides sur {n} appel(s)',
+  hm_no_war: 'Pas de guerre de guildes en ce moment.', hm_enemies_down: 'ennemis abattus', hm_vs: 'Contre {name}',
+  hm_my_attacks: 'Tes attaques du jour : {done}/{n} faites (max {max})', hm_reset: 'Reset des attaques dans {t}', hm_todo_attacks: '{n} attaque(s) de guerre prévue(s) pour toi aujourd\'hui',
+  hm_no_battle: 'Aucune bataille prévue.', hm_in_battle: 'participent, sur {n}', hm_rsvp_yes: 'Ta réponse : je participe', hm_rsvp_no: 'Ta réponse : je ne peux pas',
+  hm_post: 'Ton poste : {name}', hm_todo_rsvp: 'Dis si tu participes à la bataille', hm_todo_attacked: 'On est attaqués sur {name} !',
+  hm_no_pw: 'Pas de Guerre des Planètes en ce moment.', hm_holding: 'planètes tenues', hm_my_planet: 'Tu tiens une planète niveau {level}',
+  hm_no_planet: 'Tu ne tiens aucune planète', hm_rank: 'Rang de la guilde : {n} sur {total}', hm_losses: '{n} planète(s) à reprendre',
+  hm_todo_retake: '{n} planète(s) perdue(s) : il faut les reprendre', hm_todo_occupy: 'Occupe une planète pour la Guerre des Planètes',
+  hm_unread: 'nouveaux messages', hm_no_msg: 'Pas encore de message.',
+  hm_members: 'membres dans l\'appli', hm_push: 'Membres avec notifications', hm_pending: '{n} en attente de validation',
+  hm_todo_pending: '{n} membre(s) attendent ta validation', hm_next_reminder: 'Prochain rappel : {title}, {when}',
+  hm_formations: 'formations remplies', hm_best: 'Ta meilleure puissance : {p}', hm_no_setup: 'Ajoute tes formations pour aider les officiers',
   // visuels
   vs_open_calls: 'appels ouverts', vs_helpers_on_way: 'en route', vs_free_slots: 'places libres',
   vs_war_progress: '{n} ennemis sur {total} tombés', vs_still_up: 'encore debout', vs_items_down: 'objet tombé', vs_need_players: 'à attribuer',

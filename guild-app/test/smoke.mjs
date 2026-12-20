@@ -311,6 +311,14 @@ async function run() {
   const news = (await lead.ok('POST', `/api/channels/${ann.id}/messages`, { body: 'Bataille samedi 20h @all' })).message;
   const secret = (await lead.ok('POST', `/api/channels/${offc.id}/messages`, { body: 'Plan secret' })).message;
   await mem.refused(403, 'POST', `/api/messages/${secret.id}/react`, { emoji: '👍' });
+  // home screen chat summary: last message per readable channel, unread counted after the ids the phone saw
+  let sum = (await mem.ok('GET', `/api/chat/summary?seen=${ann.id}:0`)).channels;
+  assert.ok(!sum.some((c) => c.id === offc.id), 'officers room hidden from members');
+  assert.equal(sum.find((c) => c.id === ann.id).last.body, 'Bataille samedi 20h @all');
+  assert.equal(sum.find((c) => c.id === ann.id).unread, 1);
+  sum = (await mem.ok('GET', `/api/chat/summary?seen=${ann.id}:${news.id},junk`)).channels;
+  assert.equal(sum.find((c) => c.id === ann.id).unread, 0);
+  assert.equal((await lead.ok('GET', `/api/chat/summary?seen=${offc.id}:0`)).channels.find((c) => c.id === offc.id).unread, 0, 'own messages are not unread');
   // reactions toggle, only from the short list
   await mem.refused(400, 'POST', `/api/messages/${news.id}/react`, { emoji: '🐍' });
   assert.equal((await mem.ok('POST', `/api/messages/${news.id}/react`, { emoji: '👍' })).reactions.length, 1);

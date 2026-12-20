@@ -605,6 +605,20 @@ app.post('/api/messages/:id/pin', active, (req, res) => {
   broadcast('pins', { channel_id: ch.id, id: m.id, pinned_at: pin ? now() : null }, audience(ch));
   res.json({ pins: pinsOf(ch.id) });
 });
+// Home screen: the last message of each channel the member can read, and how many others wrote since the
+// message ids the phone last showed (?seen=channelId:messageId,...). A channel never opened counts as read.
+app.get('/api/chat/summary', active, (req, res) => {
+  const seen = new Map(String(req.query.seen || '').split(',').map((p) => p.split(':').map(Number))
+    .filter(([c, m]) => Number.isInteger(c) && Number.isInteger(m) && m >= 0));
+  const lastOf = db.prepare(`${msgSelect} WHERE m.channel_id = ? AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1`);
+  const countAfter = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE channel_id = ? AND deleted = 0 AND id > ? AND user_id != ?');
+  const channels = channelsFor(req.user).map((c) => {
+    const last = lastOf.get(c.id) || null;
+    const unread = last && seen.has(c.id) ? Math.min(99, countAfter.get(c.id, seen.get(c.id), req.user.id).n) : 0;
+    return { id: c.id, slug: c.slug, unread, last: last && { id: last.id, username: last.username, body: last.body.slice(0, 140), image: !!last.image, created_at: last.created_at } };
+  });
+  res.json({ channels });
+});
 app.get('/api/channels/:id/pins', active, (req, res) => res.json({ pins: pinsOf(readableChannel(req.user, req.params.id).id) }));
 
 // The chat charter, short and editable by officers. Empty means the app's default text.
