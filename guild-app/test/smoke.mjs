@@ -90,6 +90,20 @@ async function run() {
   assert.equal((await lead.ok('GET', '/api/roster')).roster.find((r) => r.id === rid).game_role, 'officer');
   await lead.ok('DELETE', `/api/roster/${rid}`);
   assert.equal((await lead.ok('GET', '/api/roster')).roster.length, 10);
+  // a game name that differs from the app name is tied by hand (XFRESS in game, Xfresss in the app)
+  const jvdRow = (await lead.ok('GET', '/api/roster')).roster.find((r) => r.name === 'JVD');
+  const zincId = roster.find((r) => r.name === 'Zinc80').account.id;
+  await mem.refused(403, 'PATCH', `/api/roster/${jvdRow.id}`, { user_id: zincId });
+  await lead.refused(400, 'PATCH', `/api/roster/${jvdRow.id}`, { user_id: 9999 });
+  await lead.ok('PATCH', `/api/roster/${jvdRow.id}`, { user_id: zincId });
+  ({ roster } = await lead.ok('GET', '/api/roster'));
+  assert.equal(roster.find((r) => r.name === 'JVD').account.id, zincId);
+  assert.equal(roster.find((r) => r.name === 'Zinc80').account, null); // the account is no longer found by name
+  await lead.refused(409, 'POST', '/api/roster', { name: 'Other', user_id: zincId });
+  await lead.ok('PATCH', `/api/roster/${jvdRow.id}`, { user_id: null });
+  ({ roster } = await lead.ok('GET', '/api/roster'));
+  assert.equal(roster.find((r) => r.name === 'Zinc80').account.id, zincId);
+  assert.equal(roster.find((r) => r.name === 'JVD').account, null);
   const deco = new Client();
   await deco.ok('POST', '/api/register', { username: '⁓XFRΞSS⁓', password: 'password4', code: (await lead.ok('POST', '/api/invites', {})).code });
   ({ roster } = await lead.ok('GET', '/api/roster'));

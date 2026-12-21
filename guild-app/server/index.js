@@ -384,16 +384,21 @@ app.post('/api/members/:id/role', leader, (req, res) => {
 // Game names carry decorations and accents (⁓XFRΞSS⁓, Ngọcminh): compare on letters and digits only.
 const nameKey = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[Ξ∃Ǝ]/g, 'e').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const GAME_ROLES = ['leader', 'officer', 'member'];
+// The app account of a roster line: the one an officer picked, otherwise the one with the same name.
+function rosterAccount(row, statuses = ['active', 'pending']) {
+  const users = db.prepare('SELECT * FROM users').all().filter((u) => statuses.includes(u.status));
+  if (row.user_id) return users.find((u) => u.id === row.user_id) || null;
+  const linked = new Set(db.prepare('SELECT user_id FROM roster WHERE user_id IS NOT NULL').all().map((x) => x.user_id));
+  return users.find((u) => !linked.has(u.id) && nameKey(u.username) === nameKey(row.name)) || null;
+}
 
 app.get('/api/roster', active, (req, res) => {
-  const accounts = new Map();
-  for (const u of db.prepare("SELECT id, username, status FROM users WHERE status IN ('active','pending')").all()) accounts.set(nameKey(u.username), u);
   const rows = db.prepare(
-    `SELECT id, name, game_role, level, power FROM roster
+    `SELECT id, name, game_role, level, power, user_id FROM roster
      ORDER BY CASE game_role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, power DESC`
   ).all().map((r) => {
-    const a = accounts.get(nameKey(r.name));
-    return { ...r, account: a ? { id: a.id, username: a.username, status: a.status } : null };
+    const a = rosterAccount(r);
+    return { ...r, linked: !!r.user_id, account: a ? { id: a.id, username: a.username, status: a.status } : null };
   });
   res.json({ roster: rows });
 });
@@ -406,7 +411,13 @@ function rosterFields(b, row = {}) {
   const level = b.level !== undefined ? int(b.level, 0, 999, -1) : row.level ?? 0;
   const power = b.power !== undefined ? int(b.power, 0, 1e12, -1) : row.power ?? 0;
   if (level < 0 || power < 0) fail(400, 'bad_number');
-  return { name, game_role, level, power };
+  let user_id = row.user_id ?? null;
+  if (b.user_id !== undefined) {
+    user_id = b.user_id === null || b.user_id === '' ? null : Number(b.user_id);
+    if (user_id !== null && !db.prepare("SELECT 1 FROM users WHERE id = ? AND status IN ('active','pending')").get(user_id)) fail(400, 'bad_account');
+    if (user_id !== null && db.prepare('SELECT 1 FROM roster WHERE user_id = ? AND id IS NOT ?').get(user_id, row.id ?? null)) fail(409, 'account_already_linked');
+  }
+  return { name, game_role, level, power, user_id };
 }
 const rosterSave = (fn) => {
   try { return fn(); } catch (e) { if (/UNIQUE/.test(e.message)) fail(409, 'already_in_roster'); throw e; }
@@ -414,8 +425,8 @@ const rosterSave = (fn) => {
 
 app.post('/api/roster', need('roster'), (req, res) => {
   const f = rosterFields(req.body || {});
-  const id = rosterSave(() => db.prepare('INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(f.name, f.game_role, f.level, f.power, now()).lastInsertRowid);
+  const id = rosterSave(() => db.prepare('INSERT INTO roster (name, game_role, level, power, user_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(f.name, f.game_role, f.level, f.power, f.user_id, now()).lastInsertRowid);
   audit(req.user.username, 'roster_added', f.name);
   broadcast('members');
   res.json({ id: Number(id) });
@@ -423,8 +434,9 @@ app.post('/api/roster', need('roster'), (req, res) => {
 app.patch('/api/roster/:id', need('roster'), (req, res) => {
   const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
   const f = rosterFields(req.body || {}, row);
-  rosterSave(() => db.prepare('UPDATE roster SET name = ?, game_role = ?, level = ?, power = ?, updated_at = ? WHERE id = ?')
-    .run(f.name, f.game_role, f.level, f.power, now(), row.id));
+  rosterSave(() => db.prepare('UPDATE roster SET name = ?, game_role = ?, level = ?, power = ?, user_id = ?, updated_at = ? WHERE id = ?')
+    .run(f.name, f.game_role, f.level, f.power, f.user_id, now(), row.id));
+  if (f.user_id !== (row.user_id ?? null)) audit(req.user.username, 'roster_linked', f.name);
   broadcast('members');
   res.json({ ok: true });
 });
@@ -439,7 +451,7 @@ app.delete('/api/roster/:id', need('roster'), (req, res) => {
 // Someone left the guild in the game: one tap takes them off the roster, cuts their app access and drops their open invites.
 app.post('/api/roster/:id/left', need('departures'), (req, res) => {
   const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
-  const acc = db.prepare("SELECT * FROM users WHERE status IN ('active','pending')").all().find((u) => nameKey(u.username) === nameKey(row.name));
+  const acc = rosterAccount(row);
   if (acc) checkRemovable(acc, req.user);
   tx(() => {
     db.prepare('DELETE FROM roster WHERE id = ?').run(row.id);
@@ -760,7 +772,7 @@ app.post('/api/help/:id/close', active, (req, res) => {
 });
 
 // ---------- guild war ----------
-const warPlan = mountWarPlan(app, { active, officer: need('war'), isOfficer: (u) => can(u, 'war'), broadcast, fail, nameKey });
+const warPlan = mountWarPlan(app, { active, officer: need('war'), isOfficer: (u) => can(u, 'war'), broadcast, fail, rosterAccount });
 const activeWar = () => db.prepare("SELECT * FROM wars WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
 const warById = (id) => db.prepare("SELECT * FROM wars WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
 

@@ -172,6 +172,8 @@ if (!hasColumn('users', 'tz')) db.exec('ALTER TABLE users ADD COLUMN tz TEXT');
 if (!hasColumn('invites', 'name')) db.exec('ALTER TABLE invites ADD COLUMN name TEXT');
 // A code that gives an existing member a new password (account taken by someone else, password forgotten).
 if (!hasColumn('invites', 'reset_user_id')) db.exec('ALTER TABLE invites ADD COLUMN reset_user_id INTEGER');
+// An officer can tie a roster line to an app account by hand when the names differ (XFRESS in game, Xfresss in the app).
+if (!hasColumn('roster', 'user_id')) db.exec('ALTER TABLE roster ADD COLUMN user_id INTEGER');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
