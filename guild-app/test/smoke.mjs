@@ -383,15 +383,18 @@ async function run() {
   const spaced = `${rec.code.slice(0, 3)} ${rec.code.slice(3)}`;
   assert.equal((await anon.ok('POST', '/api/invite/check', { code: spaced })).name, 'Ngọcminh');
   const ngoc = new Client();
-  const joined = await ngoc.ok('POST', '/api/register', { username: 'ignored', password: 'password7', code: spaced });
+  const joined = await ngoc.ok('POST', '/api/register', { username: 'ignored', password: 'password7', code: spaced, lang: 'vi' });
+  assert.equal(joined.user.lang, 'vi'); // the language picked on the join screen
+  assert.equal(joined.user.auto_translate, true);
+  assert.equal((await lead.ok('GET', '/api/members')).members.find((m) => m.username === 'Ngọcminh').lang, 'vi');
   assert.equal(joined.user.username, 'Ngọcminh');
   assert.equal(joined.user.status, 'active'); // no waiting for an officer
   assert.deepEqual(joined.user.powers, []);
   await ngoc.ok('GET', '/api/help');
   await anon.refused(403, 'POST', '/api/invite/check', { code: rec.code }); // used
 
-  // reset access: a new 1-hour code ends every session and sets a new password
-  assert.ok(rec.expires_at - Date.now() <= 3600e3 + 5000); // named codes last 1 hour by default
+  // reset access: a new 24-hour code ends every session and sets a new password
+  assert.ok(Math.abs(rec.expires_at - Date.now() - 24 * 3600e3) < 60e3); // named codes last 24 hours by default
   const rst = await lead.ok('POST', `/api/members/${(await lead.ok('GET', '/api/members')).members.find((m) => m.username === 'Ngọcminh').id}/reset-access`);
   assert.match(rst.code, /^\d{6}$/);
   await ngoc.refused(401, 'GET', '/api/me'); // signed out at once
@@ -400,6 +403,24 @@ async function run() {
   assert.equal((await ngoc.ok('POST', '/api/register', { username: 'x', password: 'password8', code: rst.code }, { 'X-Forwarded-For': '10.0.0.9' })).user.username, 'Ngọcminh');
   await ngoc.ok('GET', '/api/help');
   await anon.refused(403, 'POST', '/api/invite/check', { code: rst.code }); // used
+  assert.ok(Math.abs(rst.expires_at - Date.now() - 24 * 3600e3) < 60e3);
+
+  // one tap from the in-game list: a first code for a player with no account, a reset code for someone with one
+  const rows = (await lead.ok('GET', '/api/roster')).roster;
+  const trainerRow = rows.find((r) => !r.account);
+  const tc = await lead.ok('POST', `/api/roster/${trainerRow.id}/code`);
+  assert.match(tc.code, /^\d{6}$/);
+  assert.equal(tc.name, trainerRow.name);
+  assert.ok(!tc.reset);
+  assert.deepEqual(await anon.ok('POST', '/api/invite/check', { code: tc.code }), { name: trainerRow.name, reset: false });
+  const tc2 = await lead.ok('POST', `/api/roster/${trainerRow.id}/code`); // a second tap replaces the first code
+  await anon.refused(403, 'POST', '/api/invite/check', { code: tc.code });
+  await lead.ok('DELETE', `/api/invites/${(await lead.ok('GET', '/api/invites')).invites.find((i) => i.code === tc2.code).id}`);
+  const ngocRow = rows.find((r) => r.name === 'Ngọcminh');
+  const nc = await lead.ok('POST', `/api/roster/${ngocRow.id}/code`);
+  assert.equal(nc.reset, true);
+  await ngoc.refused(401, 'GET', '/api/me');
+  await ngoc.ok('POST', '/api/register', { username: 'x', password: 'password9', code: nc.code }, { 'X-Forwarded-For': '10.0.0.10' });
 
   // roles & powers: the leader ticks what members may do
   await ngoc.refused(403, 'POST', '/api/invites', { name: 'Bob' });
@@ -426,11 +447,11 @@ async function run() {
   let sse = '';
   while (!sse.includes('event: presence')) sse += new TextDecoder().decode((await reader.read()).value);
   assert.ok(JSON.parse(sse.split('event: presence\ndata: ')[1].split('\n')[0]).online.includes(ngocId));
-  const ngocRow = async () => (await lead.ok('GET', '/api/members')).members.find((m) => m.id === ngocId);
-  assert.equal((await ngocRow()).online, true);
+  const ngocMember = async () => (await lead.ok('GET', '/api/members')).members.find((m) => m.id === ngocId);
+  assert.equal((await ngocMember()).online, true);
   ctl.abort();
   await new Promise((r) => setTimeout(r, 300));
-  const gone = await ngocRow();
+  const gone = await ngocMember();
   assert.equal(gone.online, false);
   assert.ok(gone.last_online > Date.now() - 10e3); // "seen just now"
 

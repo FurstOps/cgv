@@ -191,6 +191,12 @@ function renderAuth(mode, invite) {
     h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
     h('h1', {}, state.config.guildName), ...kids));
 
+  // The player's language, guessed from the phone and changeable here: the whole join flow,
+  // the app and chat translation follow it.
+  state.joinLang ||= LANGS[(navigator.language || 'en').slice(0, 2)] ? (navigator.language || 'en').slice(0, 2) : 'en';
+  const langField = () => field(t('my_language'), h('select', { name: 'lang', onchange: (e) => { state.joinLang = e.target.value; setLang(state.joinLang); renderAuth(mode, invite); } },
+    Object.entries(LANGS).map(([c, n]) => h('option', { value: c, selected: c === state.joinLang }, n))), t('join_lang_hint'));
+
   // Step 1 for a recruit: only the code an officer gave in the game chat.
   if (mode === 'code') {
     const input = h('input', { name: 'code', required: true, value: linkCode, autocomplete: 'one-time-code', inputMode: 'numeric', class: 'code-input', maxLength: 24, autocapitalize: 'characters' });
@@ -200,6 +206,7 @@ function renderAuth(mode, invite) {
         const { name } = await api('POST', '/api/invite/check', { code });
         renderAuth('join', { code, name });
       }) },
+        langField(),
         field(t('join_code_label'), input, t('join_code_hint')),
         h('button', { class: 'btn primary', type: 'submit' }, t('next'))),
       h('button', { class: 'link', onclick: () => renderAuth('login') }, t('have_account')));
@@ -211,13 +218,14 @@ function renderAuth(mode, invite) {
   const named = joining && invite?.name;
   const form = h('form', { class: 'auth-form', onsubmit: act(async (e) => {
     const f = new FormData(e.target);
-    const body = { username: named ? invite.name : f.get('username'), password: f.get('password'), code: invite?.code || f.get('code') };
+    const body = { username: named ? invite.name : f.get('username'), password: f.get('password'), code: invite?.code || f.get('code'), ...(joining && { lang: state.joinLang }) };
     await api('POST', joining ? '/api/register' : '/api/login', body);
     history.replaceState(null, '', '/');
     state.config = await api('GET', '/api/config');
     await loadMe();
     render();
   }) },
+    joining && !invite && langField(),
     joining && !invite && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
     named ? h('p', { class: 'welcome' }, h('b', {}, t(invite.reset ? 'welcome_back' : 'welcome_name', { name: invite.name })), h('br'), h('small', { class: 'muted' }, t(invite.reset ? 'welcome_back_hint' : 'welcome_hint')))
       : field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
@@ -1891,7 +1899,7 @@ async function viewGuildMain(nav) {
   // Removing an officer stays with the leader, whatever the powers say.
   const canDrop = (role) => role !== 'leader' && (role === 'member' ? can('departures') : state.me.role === 'leader');
 
-  // Someone took a member's account with their code, or they forgot their password: a new 1-hour code.
+  // Someone took a member's account with their code, or they forgot their password: a new 24-hour code.
   const canReset = (m) => can('recruit') && (m.id === state.me.id || m.role === 'member' || (m.role === 'officer' && state.me.role === 'leader'));
   const resetAccess = (m) => act(async () => {
     if (!confirm(t('reset_confirm', { name: m.username }))) return;
@@ -1914,7 +1922,23 @@ async function viewGuildMain(nav) {
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
   const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
   const editRow = can('roster') || can('departures');
-  const rosterRow = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
+  // One tap gives a player on the in-game list their code: a first code, or a new one if they already have an account.
+  const codeFor = (r) => {
+    if (!can('recruit')) return false;
+    if (!r.account) return true;
+    const m = members.find((x) => x.id === r.account.id);
+    return !!m && m.status === 'active' && canReset(m);
+  };
+  const rosterCode = (r) => act(async () => {
+    if (r.account && !confirm(t('reset_confirm', { name: r.account.username }))) return;
+    openRecruitSheet(await api('POST', `/api/roster/${r.id}/code`));
+    renderTab();
+  });
+  const rosterRow = (r) => codeFor(r)
+    ? h('div', { class: 'row' }, h('div', { class: 'grow' }, rosterLine(r)),
+      h('button', { class: 'btn', type: 'button', onclick: rosterCode(r) }, t('code_btn')))
+    : rosterLine(r);
+  const rosterLine = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
     liveAvatar(r.account?.status === 'active' && r.account.id, r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
@@ -1956,6 +1980,7 @@ async function viewGuildMain(nav) {
 
     h('section', {}, h('h2', {}, `${t('members')} (${actives.length}) · `, onlineCount()),
       h('div', { class: 'card list' }, [...actives].sort((a, b) => isOnline(b.id) - isOnline(a.id)).map(memberRow))),
+    officer && guildLanguages(actives),
 
     recruiter && generic.length ? h('details', { class: 'history' }, h('summary', {}, t('recruit_others')),
       h('div', { class: 'card list' }, generic.map((i) => h('div', { class: 'row' },
@@ -1976,6 +2001,19 @@ async function viewGuildMain(nav) {
     officer && h('details', { class: 'history' }, h('summary', {}, t('history')),
       log.entries.map((a) => h('p', {}, h('time', { class: 'muted' }, fmtDate(a.created_at) + ' '), t(`a_${a.action}`, a)))),
   );
+}
+
+// Which languages the members read, so the officer knows which ones chat translation needs
+// (LibreTranslate on the NAS downloads them one by one: TRANSLATE_LANGS in the .env).
+function guildLanguages(actives) {
+  const counts = {};
+  for (const m of actives) counts[m.lang || 'en'] = (counts[m.lang || 'en'] || 0) + 1;
+  const langs = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const codes = [...new Set(['en', ...langs.map(([c]) => c)])].join(',');
+  return h('section', {}, h('h2', {}, t('guild_langs')),
+    h('div', { class: 'card list' },
+      langs.map(([c, n]) => h('div', { class: 'row' }, h('span', { class: 'grow' }, LANGS[c] || c), h('b', {}, String(n)))),
+      h('p', { class: 'muted' }, t('guild_langs_hint')), h('code', {}, `TRANSLATE_LANGS=${codes}`)));
 }
 
 // Roles & powers: who is who, and what officers and members may do. Only the leader changes it.
@@ -2067,7 +2105,7 @@ function openRecruitSheet(existing) {
     const wrap = h('div');
     const form = h('form', { onsubmit: act(async (e) => {
       const name = new FormData(e.target).get('name');
-      const inv = await api('POST', '/api/invites', { name, hours: 1 });
+      const inv = await api('POST', '/api/invites', { name });
       wrap.replaceChildren(...showCode(close, inv));
       renderTab();
     }) },

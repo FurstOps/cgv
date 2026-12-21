@@ -187,6 +187,8 @@ app.post('/api/register', (req, res) => {
   const code = str(req.body?.code, 64);
   if (username.length < 2 && !(userCount() > 0 && openInvite(code)?.name)) fail(400, 'name_too_short');
   if (password.length < 8 || password.length > 200) fail(400, 'password_too_short');
+  // The language the player picked on the join screen: the app and chat translation use it.
+  const lang = typeof req.body?.lang === 'string' && /^[a-z]{2}$/.test(req.body.lang) ? req.body.lang : null;
 
   const id = tx(() => {
     const first = userCount() === 0;
@@ -221,6 +223,7 @@ app.post('/api/register', (req, res) => {
       uid = db.prepare('INSERT INTO users (username, pass_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(username, hashPassword(password), role, status, now()).lastInsertRowid;
     }
+    if (lang) db.prepare('UPDATE users SET lang = ?, auto_translate = 1 WHERE id = ?').run(lang, uid);
     if (invite) db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(invite.id);
     audit(username, first ? 'created_guild' : invite?.name ? 'joined' : 'asked_to_join');
     return Number(uid);
@@ -333,7 +336,7 @@ app.get('/api/events', active, (req, res) => {
 // ---------- members ----------
 app.get('/api/members', active, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_online,
+    `SELECT u.id, u.username, u.role, u.status, u.created_at, u.lang, u.last_online,
             EXISTS(SELECT 1 FROM push_subs s WHERE s.user_id = u.id) AS has_push
      FROM users u WHERE u.status IN ('active','pending')
      ORDER BY CASE u.role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, u.username`
@@ -506,63 +509,89 @@ app.get('/api/invites', need('recruit'), (req, res) => {
 });
 // With a name: a 6-digit code for that one recruit, easy to type from the game chat, and the name joins the roster.
 // Without: the older multi-use code, whose sign-ups wait for an officer.
-// Codes are posted in the game chat, which the whole guild reads: a named code lasts 1 hour unless asked otherwise.
-app.post('/api/invites', need('recruit'), (req, res) => {
-  const hours = int(req.body?.hours, 1, 168, req.body?.name !== undefined ? 1 : 48);
-  const name = str(req.body?.name, 32).replace(/[\u0000-\u001f\u007f]/g, '');
-  if (req.body?.name !== undefined && name.length < 2) fail(400, 'name_too_short');
-  const maxUses = name ? 1 : int(req.body?.max_uses, 1, 20, 1);
-  if (name) {
-    const taken = db.prepare("SELECT username FROM users WHERE status IN ('active','pending')").all().some((u) => nameKey(u.username) === nameKey(name));
-    if (taken) fail(409, 'name_taken');
-  }
+// Named and reset codes last 24 hours unless asked otherwise (Fred's choice: 1 hour was too short).
+const CODE_HOURS = 24;
+const freshCode = (named) => {
+  let c;
+  do {
+    c = named ? String(crypto.randomInt(100000, 1000000)) : Array.from(crypto.randomBytes(10), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+  } while (db.prepare('SELECT 1 FROM invites WHERE code = ?').get(c) && !db.prepare('DELETE FROM invites WHERE code = ? AND (revoked = 1 OR expires_at < ? OR uses >= max_uses)').run(c, now()).changes);
+  return c;
+};
+function namedInvite(by, name, hours) {
+  const taken = db.prepare("SELECT username FROM users WHERE status IN ('active','pending')").all().some((u) => nameKey(u.username) === nameKey(name));
+  if (taken) fail(409, 'name_taken');
   const code = tx(() => {
-    let c;
-    do {
-      c = name ? String(crypto.randomInt(100000, 1000000)) : Array.from(crypto.randomBytes(10), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
-    } while (db.prepare('SELECT 1 FROM invites WHERE code = ?').get(c) && !db.prepare('DELETE FROM invites WHERE code = ? AND (revoked = 1 OR expires_at < ? OR uses >= max_uses)').run(c, now()).changes);
-    if (name) {
-      // Earlier codes for the same recruit stop working: only the last one sent counts.
-      for (const i of db.prepare('SELECT id, name FROM invites WHERE name IS NOT NULL AND revoked = 0').all()) {
-        if (nameKey(i.name) === nameKey(name)) db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(i.id);
-      }
-      const inRoster = db.prepare('SELECT name FROM roster').all().some((r) => nameKey(r.name) === nameKey(name));
-      if (!inRoster) {
-        db.prepare("INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, 'member', 0, 0, ?)").run(name, now());
-        audit(req.user.username, 'roster_added', name);
-      }
+    const c = freshCode(true);
+    // Earlier codes for the same recruit stop working: only the last one sent counts.
+    for (const i of db.prepare('SELECT id, name FROM invites WHERE name IS NOT NULL AND reset_user_id IS NULL AND revoked = 0').all()) {
+      if (nameKey(i.name) === nameKey(name)) db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(i.id);
     }
-    db.prepare('INSERT INTO invites (code, name, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(c, name || null, req.user.id, now(), now() + hours * 3600e3, maxUses);
+    const inRoster = db.prepare('SELECT name FROM roster').all().some((r) => nameKey(r.name) === nameKey(name));
+    if (!inRoster) {
+      db.prepare("INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, 'member', 0, 0, ?)").run(name, now());
+      audit(by.username, 'roster_added', name);
+    }
+    db.prepare('INSERT INTO invites (code, name, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, 1)')
+      .run(c, name, by.id, now(), now() + hours * 3600e3);
     return c;
   });
-  audit(req.user.username, 'created_invite', name);
+  audit(by.username, 'created_invite', name);
   broadcast('members');
-  res.json({ code, name: name || null, expires_at: now() + hours * 3600e3 });
-});
+  return { code, name, expires_at: now() + hours * 3600e3 };
+}
 // Reset access: someone used a member's code before them, or a member forgot their password.
-// All their sessions and their password end now; a new 1-hour code lets the real player set a new password.
-app.post('/api/members/:id/reset-access', need('recruit'), (req, res) => {
-  const t = target(req.params.id);
+// All their sessions and their password end now; a new code lets the real player set a new password.
+function resetCode(by, t, hours) {
   if (t.status !== 'active') fail(400, 'bad_target');
-  if (t.id !== req.user.id && (t.role === 'leader' || (t.role === 'officer' && req.user.role !== 'leader'))) fail(403, 'leader_only');
-  const hours = int(req.body?.hours, 1, 48, 1);
+  if (t.id !== by.id && (t.role === 'leader' || (t.role === 'officer' && by.role !== 'leader'))) fail(403, 'leader_only');
   const code = tx(() => {
     db.prepare('UPDATE invites SET revoked = 1 WHERE reset_user_id = ? AND revoked = 0').run(t.id);
-    let c;
-    do c = String(crypto.randomInt(100000, 1000000));
-    while (db.prepare('SELECT 1 FROM invites WHERE code = ?').get(c) && !db.prepare('DELETE FROM invites WHERE code = ? AND (revoked = 1 OR expires_at < ? OR uses >= max_uses)').run(c, now()).changes);
+    const c = freshCode(true);
     db.prepare('INSERT INTO invites (code, name, reset_user_id, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?, 1)')
-      .run(c, t.username, t.id, req.user.id, now(), now() + hours * 3600e3);
+      .run(c, t.username, t.id, by.id, now(), now() + hours * 3600e3);
     // The old password stops working too, so whoever took the account cannot sign in again.
     db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(crypto.randomBytes(24).toString('hex')), t.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(t.id);
     return c;
   });
   closeStreams(t.id);
-  audit(req.user.username, 'access_reset', t.username);
+  audit(by.username, 'access_reset', t.username);
   broadcast('members');
-  res.json({ code, name: t.username, reset: true, expires_at: now() + hours * 3600e3 });
+  return { code, name: t.username, reset: true, expires_at: now() + hours * 3600e3 };
+}
+app.post('/api/invites', need('recruit'), (req, res) => {
+  const named = req.body?.name !== undefined;
+  const hours = int(req.body?.hours, 1, 168, named ? CODE_HOURS : 48);
+  const name = str(req.body?.name, 32).replace(/[\u0000-\u001f\u007f]/g, '');
+  if (named) {
+    if (name.length < 2) fail(400, 'name_too_short');
+    return res.json(namedInvite(req.user, name, hours));
+  }
+  const maxUses = int(req.body?.max_uses, 1, 20, 1);
+  const code = tx(() => {
+    const c = freshCode(false);
+    db.prepare('INSERT INTO invites (code, name, created_by, created_at, expires_at, max_uses) VALUES (?, NULL, ?, ?, ?, ?)')
+      .run(c, req.user.id, now(), now() + hours * 3600e3, maxUses);
+    return c;
+  });
+  audit(req.user.username, 'created_invite', '');
+  broadcast('members');
+  res.json({ code, name: null, expires_at: now() + hours * 3600e3 });
+});
+app.post('/api/members/:id/reset-access', need('recruit'), (req, res) => {
+  res.json(resetCode(req.user, target(req.params.id), int(req.body?.hours, 1, 48, CODE_HOURS)));
+});
+// One tap from the in-game list: a first code if the player has no account yet, a reset code if they do.
+app.post('/api/roster/:id/code', need('recruit'), (req, res) => {
+  const r = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id));
+  if (!r) fail(404, 'not_found');
+  const hours = int(req.body?.hours, 1, 48, CODE_HOURS);
+  const acc = (r.user_id && db.prepare("SELECT * FROM users WHERE id = ? AND status IN ('active','pending')").get(r.user_id))
+    || db.prepare("SELECT * FROM users WHERE status IN ('active','pending')").all().find((u) => nameKey(u.username) === nameKey(r.name));
+  if (!acc) return res.json(namedInvite(req.user, r.name, hours));
+  if (acc.status === 'pending') fail(409, 'still_pending');
+  res.json(resetCode(req.user, acc, hours));
 });
 app.delete('/api/invites/:id', need('recruit'), (req, res) => {
   db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(Number(req.params.id));
