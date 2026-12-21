@@ -1892,7 +1892,7 @@ async function viewGuildMain(nav) {
     ? h('div', { class: 'row' }, h('div', { class: 'grow' }, rosterLine(r)),
       h('button', { class: 'btn', type: 'button', onclick: rosterCode(r) }, t('code_btn')))
     : rosterLine(r);
-  const rosterLine = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
+  const rosterLine = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member'), members, roster) : null },
     avatar(r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
@@ -1930,7 +1930,7 @@ async function viewGuildMain(nav) {
 
     h('section', {}, h('h2', {}, titled('users', t('roster_title', { n: roster.length }))),
       h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
-      can('roster') && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
+      can('roster') && h('button', { class: 'btn wide', onclick: () => openRosterSheet(null, false, members, roster) }, t('roster_add'))),
 
     h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
     officer && guildLanguages(actives),
@@ -2076,11 +2076,15 @@ const parsePower = (v) => {
   const num = unit === 1 ? Number(m[1].replace(/[\s.,]/g, '')) : Number(m[1].replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(num) ? Math.round(num * unit) : 0;
 };
-function openRosterSheet(r, canLeave = false) {
+function openRosterSheet(r, canLeave = false, members = [], roster = []) {
   const edit = can('roster');
+  // Accounts already tied by hand to another line are left out of the list.
+  const taken = new Set(roster.filter((x) => x.linked && x.id !== r?.id).map((x) => x.user_id));
+  const accounts = members.filter((m) => !taken.has(m.id)).sort((a, b) => a.username.localeCompare(b.username));
   sheet(r ? r.name : t('roster_add'), (close) => h('form', { onsubmit: act(async (e) => {
     const f = new FormData(e.target);
     const body = { name: f.get('name'), game_role: f.get('game_role'), level: Number(f.get('level')) || 0, power: parsePower(f.get('power')) };
+    if (f.has('user_id')) body.user_id = f.get('user_id') ? Number(f.get('user_id')) : null;
     await api(r ? 'PATCH' : 'POST', r ? `/api/roster/${r.id}` : '/api/roster', body);
     close(); renderTab();
   }) },
@@ -2089,6 +2093,9 @@ function openRosterSheet(r, canLeave = false) {
       h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
       field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
       field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
+      field(t('roster_account'), h('select', { name: 'user_id' },
+        h('option', { value: '', selected: !r?.linked }, t('roster_account_auto')),
+        accounts.map((m) => h('option', { value: m.id, selected: !!r?.linked && r.user_id === m.id }, m.username))), t('roster_account_hint')),
       h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))],
     // Someone left the guild in the game: off the roster and out of the app in one tap.
     r && canLeave && can('departures') && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {

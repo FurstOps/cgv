@@ -31,7 +31,7 @@ const short = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e
 export const enemyLabel = (e) => e.name || `#${(e.pos ?? 0) + 1} ${short(e.power)}`;
 export const nextEnemyPos = (warId) => (db.prepare('SELECT MAX(pos) AS m FROM enemies WHERE war_id = ?').get(warId).m ?? -1) + 1;
 // Our side, pre-placed: officers' order first, then by power.
-export const fighters = () => db.prepare('SELECT id, name, game_role, power, pos FROM roster ORDER BY pos IS NULL, pos, power DESC, id LIMIT ?').all(MAX_FIGHTERS);
+export const fighters = () => db.prepare('SELECT id, name, game_role, power, pos, user_id FROM roster ORDER BY pos IS NULL, pos, power DESC, id LIMIT ?').all(MAX_FIGHTERS);
 
 // The game gives back the 8 attacks at 04:00 UTC (game time; 5:00 in Paris in winter). Each phone shows it in its own time.
 const RESET_HOUR = process.env.WAR_RESET_UTC_HOUR ? Math.min(23, Math.max(0, Number(process.env.WAR_RESET_UTC_HOUR) || 0)) : 4;
@@ -44,17 +44,14 @@ export function addSlots(warId, n) {
   tx(() => { for (let i = 0; i < n; i++) ins.run(warId, pos++); });
 }
 
-export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail, nameKey }) {
+export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail, rosterAccount }) {
   const war = (id) => db.prepare("SELECT * FROM wars WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
-  const accountFor = (rosterName) => {
-    const key = nameKey(rosterName);
-    return db.prepare("SELECT id, username FROM users WHERE status = 'active'").all().find((u) => nameKey(u.username) === key) || null;
-  };
+  const accountFor = (row) => rosterAccount(row, ['active']);
 
   // Our formation and today's lines, added to GET /api/war by the caller.
   function plan(warId) {
     const day = warDay();
-    const ours = fighters().map((r) => ({ ...r, user_id: accountFor(r.name)?.id ?? null }));
+    const ours = fighters().map((r) => ({ ...r, user_id: accountFor(r)?.id ?? null }));
     const attacks = db.prepare(
       `SELECT a.id, a.roster_id, a.enemy_id, a.status, a.created_at, u.username AS created_by FROM war_attacks a
        JOIN users u ON u.id = a.created_by WHERE a.war_id = ? AND a.day = ? ORDER BY a.id`
@@ -63,7 +60,7 @@ export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail,
   }
 
   function tellFighter(w, rosterRow, me) {
-    const acc = accountFor(rosterRow.name);
+    const acc = accountFor(rosterRow);
     if (!acc || acc.id === me.id) return;
     const targets = db.prepare(
       `SELECT e.name, e.pos, e.power FROM war_attacks a JOIN enemies e ON e.id = a.enemy_id
@@ -90,8 +87,8 @@ export function mountWarPlan(app, { active, officer, isOfficer, broadcast, fail,
 
   const attack = (id) => db.prepare('SELECT * FROM war_attacks WHERE id = ?').get(Number(id)) || fail(404, 'not_found');
   const ownsAttack = (a, user) => {
-    const r = db.prepare('SELECT name FROM roster WHERE id = ?').get(a.roster_id);
-    return r && nameKey(r.name) === nameKey(user.username);
+    const r = db.prepare('SELECT * FROM roster WHERE id = ?').get(a.roster_id);
+    return !!r && accountFor(r)?.id === user.id;
   };
 
   // The fighter (or an officer) ticks the attack off once it is done in the game.

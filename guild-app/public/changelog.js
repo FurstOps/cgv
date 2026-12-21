@@ -20,6 +20,9 @@ export const CHANGES = [
       { icon: 'crown',
         en: 'Officers can "Reset access" for a member: signed out everywhere, and a new code to choose a new password.',
         fr: 'Les officiers peuvent « Réinitialiser l\'accès » d\'un membre : déconnecté partout, et un nouveau code pour choisir un mot de passe.' },
+      { icon: 'users',
+        en: 'When a player\'s app name differs from their game name, officers pick their account on their line of the in-game list.',
+        fr: 'Quand le nom dans l\'appli diffère du nom en jeu, les officiers choisissent le compte sur la ligne du joueur dans la liste en jeu.' },
     ],
   },
   {
