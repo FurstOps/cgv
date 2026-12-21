@@ -419,6 +419,21 @@ async function run() {
   assert.ok((await ngoc.ok('GET', '/api/me')).user.powers.includes('departures'));
   await lead.ok('PUT', '/api/powers', { table: { officer: { war: true } } });
 
+  // who is online: a member with the app open (live stream connected) shows as online to everyone
+  const ctl = new AbortController();
+  const stream = await fetch(`${base}/api/events`, { headers: { Cookie: ngoc.cookie }, signal: ctl.signal });
+  const reader = stream.body.getReader();
+  let sse = '';
+  while (!sse.includes('event: presence')) sse += new TextDecoder().decode((await reader.read()).value);
+  assert.ok(JSON.parse(sse.split('event: presence\ndata: ')[1].split('\n')[0]).online.includes(ngocId));
+  const ngocRow = async () => (await lead.ok('GET', '/api/members')).members.find((m) => m.id === ngocId);
+  assert.equal((await ngocRow()).online, true);
+  ctl.abort();
+  await new Promise((r) => setTimeout(r, 300));
+  const gone = await ngocRow();
+  assert.equal(gone.online, false);
+  assert.ok(gone.last_online > Date.now() - 10e3); // "seen just now"
+
   // departures: off the roster, out of the app and their codes stop working, in one call
   ({ roster } = await ngoc.ok('GET', '/api/roster'));
   const rowOf = (n) => roster.find((r) => r.name === n).id;

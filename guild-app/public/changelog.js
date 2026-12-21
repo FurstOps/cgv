@@ -6,6 +6,14 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 19, date: '2026-12-21',
+    items: [
+      { icon: 'users',
+        en: 'See who is online: a green dot on the avatar of every member who has the app open, in the chat and the Guild tab, and "seen 2 h ago" for the others.',
+        fr: 'Vois qui est en ligne : un point vert sur l\'avatar de chaque membre qui a l\'appli ouverte, dans le chat et l\'onglet Guilde, et « vu il y a 2 h » pour les autres.' },
+    ],
+  },
+  {
     v: 18, date: '2026-12-21',
     items: [
       { icon: 'star',

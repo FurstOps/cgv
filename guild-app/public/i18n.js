@@ -266,6 +266,8 @@ const en = {
   stat_final_dmg_red: 'Final damage reduction', stat_heal_boost: 'Healing boost', stat_heal_weaken: 'Healing weakening',
   stat_crit_res: 'Critical resistance', stat_hit: 'Hit chance', stat_counter_weaken: 'Counterattack weakening', stat_crit_dmg_red: 'Critical damage reduction',
   e_empty_setup: 'Fill in at least one field.', e_bad_slot: 'Pick formation 1, 2 or 3.',
+  online: 'online', n_online: '{n} online', seen_ago: 'seen {t}', ago_now: 'just now', ago_min: '{n} min ago', ago_h: '{n} h ago', ago_d: '{n} d ago',
+  hm_online_none: 'Nobody else has the app open.',
   e_generic: 'That did not work ({code}).',
 };
 
@@ -518,6 +520,8 @@ const fr = {
   stat_final_dmg_red: 'Diminution finale des Dégâts', stat_heal_boost: 'Renforcement de Soin', stat_heal_weaken: 'Affaiblissement de Soin',
   stat_crit_res: 'Résistance au Coup critique', stat_hit: 'Chance de toucher', stat_counter_weaken: 'Affaiblissement de Contre-attaque', stat_crit_dmg_red: 'Réduction de dégâts de Coup critique',
   e_empty_setup: 'Remplis au moins un champ.', e_bad_slot: 'Choisis la formation 1, 2 ou 3.',
+  online: 'en ligne', n_online: '{n} en ligne', seen_ago: 'vu {t}', ago_now: "à l'instant", ago_min: 'il y a {n} min', ago_h: 'il y a {n} h', ago_d: 'il y a {n} j',
+  hm_online_none: "Personne d'autre n'a l'appli ouverte.",
   e_generic: "Ça n'a pas fonctionné ({code}).",
 };
 

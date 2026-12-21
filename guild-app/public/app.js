@@ -64,6 +64,47 @@ const fmtPower = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n /
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(uiLang, { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ms) => new Date(ms).toLocaleString(uiLang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtLeft = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+
+// ---------- who is online ----------
+// The server sends the ids of members who have the app open. Dots and labels update in place, without redrawing.
+state.online = new Set();
+state.seen = {}; // userId -> when we saw them go offline in this session
+const isOnline = (uid) => state.online.has(uid);
+const fmtAgo = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return t('ago_now');
+  if (m < 60) return t('ago_min', { n: m });
+  const hrs = Math.round(m / 60);
+  return hrs < 48 ? t('ago_h', { n: hrs }) : t('ago_d', { n: Math.round(hrs / 24) });
+};
+const presenceText = (uid) => {
+  if (isOnline(uid)) return t('online');
+  const last = state.seen[uid] || state.members.find((m) => m.id === uid)?.last_online;
+  return last ? t('seen_ago', { t: fmtAgo(last) }) : '';
+};
+// Avatar with a green dot while the member has the app open. uid may be missing (no account yet).
+function liveAvatar(uid, name, opts) {
+  const a = avatar(name, opts);
+  if (uid) a.append(h('i', { class: `presence${isOnline(uid) ? ' on' : ''}`, 'data-presence': uid }));
+  return a;
+}
+const presenceLabel = (uid) => h('small', { class: `presence-text${isOnline(uid) ? ' on' : ''}`, 'data-presence-text': uid }, presenceText(uid));
+const onlineCount = () => h('span', { class: 'presence-count', 'data-online-count': '' }, t('n_online', { n: state.online.size }));
+// Returns true when someone came online or went offline.
+function setOnline(ids) {
+  const next = new Set(ids);
+  const changed = next.size !== state.online.size || [...next].some((id) => !state.online.has(id));
+  for (const uid of state.online) if (!next.has(uid)) state.seen[uid] = Date.now();
+  state.online = next;
+  for (const el of document.querySelectorAll('[data-presence]')) el.classList.toggle('on', next.has(Number(el.dataset.presence)));
+  for (const el of document.querySelectorAll('[data-presence-text]')) {
+    const uid = Number(el.dataset.presenceText);
+    el.textContent = presenceText(uid);
+    el.classList.toggle('on', next.has(uid));
+  }
+  for (const el of document.querySelectorAll('[data-online-count]')) el.textContent = t('n_online', { n: next.size });
+  return changed;
+}
 // Time left in a ring: "45m", "2h", "3h12".
 const fmtShort = (ms) => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}` : `${m}m`; };
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -312,6 +353,7 @@ function connectEvents() {
     refresh('events')();
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
+  events.addEventListener('presence', (e) => { if (setOnline(JSON.parse(e.data).online)) refreshHome(); });
   events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
   events.addEventListener('powers', async () => { await loadMe(); renderTab(); });
   events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
@@ -478,6 +520,7 @@ async function viewHome() {
   if (members) {
     const active = members.filter((m) => m.status === 'active');
     const pending = members.filter((m) => m.status === 'pending');
+    const others = active.filter((m) => m.id !== me && isOnline(m.id));
     const next = rem?.reminders?.[0];
     if (pending.length && can('recruit')) todo.push([t('hm_todo_pending', { n: pending.length }), '#guild', 'gold']);
     tiles.push(homeTile({
@@ -485,6 +528,9 @@ async function viewHome() {
       big: active.length, label: t('hm_members'),
       side: meter(active.filter((m) => m.has_push).length, active.length || 1, { tone: 'cyan', label: t('hm_push') }),
       lines: [
+        others.length
+          ? h('span', { class: 'hm-online' }, h('span', { class: 'avatar-row' }, others.slice(0, 6).map((m) => liveAvatar(m.id, m.username, { size: 's' }))), onlineCount())
+          : h('span', { class: 'muted' }, t('hm_online_none')),
         pending.length && can('recruit') ? t('hm_pending', { n: pending.length }) : null,
         next ? t('hm_next_reminder', { title: next.title, when: fmtDate(next.fire_at) }) : null,
       ],
@@ -1776,7 +1822,7 @@ function messageEl(m, prev) {
     h('button', { type: 'button', onclick: act(async () => { quick.hidden = true; el.setReactions((await api('POST', `/api/messages/${m.id}/react`, { emoji: e })).reactions); }) }, e)));
   const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}${m.pinned_at ? ' pinned' : ''}${!mine && mentionsMe(m.body) ? ' for-me' : ''}`, 'data-msg': m.id },
     prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
-    !grouped && avatar(m.username, { role: m.role, size: 'm' }),
+    !grouped && liveAvatar(m.user_id, m.username, { role: m.role, size: 'm' }),
     !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
     m.body && msgBody(m.body),
     m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
@@ -1856,8 +1902,8 @@ async function viewGuildMain(nav) {
     const canRemove = m.id !== state.me.id && canDrop(m.role);
     return h('details', { class: 'member' },
       h('summary', {},
-        avatar(m.username, { role: m.role }),
-        h('span', { class: `grow role-${m.role}` }, m.username),
+        liveAvatar(m.id, m.username, { role: m.role }),
+        h('span', { class: `grow role-${m.role}` }, m.username, presenceLabel(m.id)),
         officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
         h('span', { class: 'muted' }, t(`role_${m.role}`))),
       canRemove || canReset(m) ? h('div', { class: 'row wrap' },
@@ -1869,7 +1915,7 @@ async function viewGuildMain(nav) {
   const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
   const editRow = can('roster') || can('departures');
   const rosterRow = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
-    avatar(r.name, { role: r.game_role }),
+    liveAvatar(r.account?.status === 'active' && r.account.id, r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
     h('span', { class: 'power' }, fmtPower(r.power)),
@@ -1908,7 +1954,8 @@ async function viewGuildMain(nav) {
       h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
       can('roster') && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
 
-    h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
+    h('section', {}, h('h2', {}, `${t('members')} (${actives.length}) · `, onlineCount()),
+      h('div', { class: 'card list' }, [...actives].sort((a, b) => isOnline(b.id) - isOnline(a.id)).map(memberRow))),
 
     recruiter && generic.length ? h('details', { class: 'history' }, h('summary', {}, t('recruit_others')),
       h('div', { class: 'card list' }, generic.map((i) => h('div', { class: 'row' },

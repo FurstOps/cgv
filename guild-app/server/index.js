@@ -91,6 +91,24 @@ function broadcast(event, data = {}, only) {
 function closeStreams(uid) {
   for (const res of streams.get(uid) || []) res.end();
   streams.delete(uid);
+  wentOffline(uid);
+}
+
+// ---------- who is online ----------
+// A member is online while the app is open on one of their devices (its live-update stream is connected).
+// Going offline waits a few seconds, so a dropped connection that comes straight back does not flicker.
+const OFFLINE_GRACE = 15e3;
+const offlineTimers = new Map(); // userId -> timer
+const onlineIds = () => [...streams.keys()];
+const sendPresence = () => broadcast('presence', { online: onlineIds() });
+function wentOnline(uid) {
+  if (offlineTimers.has(uid)) { clearTimeout(offlineTimers.get(uid)); offlineTimers.delete(uid); return; }
+  sendPresence();
+}
+function wentOffline(uid) {
+  if (streams.has(uid) || offlineTimers.has(uid)) return;
+  db.prepare('UPDATE users SET last_online = ? WHERE id = ?').run(now(), uid);
+  offlineTimers.set(uid, setTimeout(() => { offlineTimers.delete(uid); if (!streams.has(uid)) sendPresence(); }, OFFLINE_GRACE).unref());
 }
 setInterval(() => { for (const set of streams.values()) for (const res of set) res.write(': ping\n\n'); }, 25000).unref();
 
@@ -299,19 +317,29 @@ app.get('/api/events', active, (req, res) => {
   // Sent on every (re)connect: after a restart on a new version, open apps see it and offer to update.
   res.write(`retry: 3000\nevent: version\ndata: ${JSON.stringify({ v: VERSION })}\n\n`);
   const uid = req.user.id;
-  if (!streams.has(uid)) streams.set(uid, new Set());
+  const first = !streams.has(uid);
+  if (first) streams.set(uid, new Set());
   streams.get(uid).add(res);
-  req.on('close', () => { streams.get(uid)?.delete(res); if (!streams.get(uid)?.size) streams.delete(uid); });
+  res.write(`event: presence\ndata: ${JSON.stringify({ online: onlineIds() })}\n\n`);
+  if (first) wentOnline(uid);
+  req.on('close', () => {
+    const set = streams.get(uid);
+    if (!set?.has(res)) return;
+    set.delete(res);
+    if (!set.size) { streams.delete(uid); wentOffline(uid); }
+  });
 });
 
 // ---------- members ----------
 app.get('/api/members', active, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.username, u.role, u.status, u.created_at,
+    `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_online,
             EXISTS(SELECT 1 FROM push_subs s WHERE s.user_id = u.id) AS has_push
      FROM users u WHERE u.status IN ('active','pending')
      ORDER BY CASE u.role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, u.username`
   ).all();
+  const online = new Set(onlineIds());
+  for (const r of rows) r.online = online.has(r.id);
   res.json({ members: isOfficer(req.user) || can(req.user, 'recruit') ? rows : rows.filter((r) => r.status === 'active') });
 });
 

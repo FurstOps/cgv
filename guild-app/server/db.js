@@ -172,6 +172,8 @@ if (!hasColumn('users', 'tz')) db.exec('ALTER TABLE users ADD COLUMN tz TEXT');
 if (!hasColumn('invites', 'name')) db.exec('ALTER TABLE invites ADD COLUMN name TEXT');
 // A code that gives an existing member a new password (account taken by someone else, password forgotten).
 if (!hasColumn('invites', 'reset_user_id')) db.exec('ALTER TABLE invites ADD COLUMN reset_user_id INTEGER');
+// When the member last closed the app, for "seen 2 h ago" next to their name.
+if (!hasColumn('users', 'last_online')) db.exec('ALTER TABLE users ADD COLUMN last_online INTEGER');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
