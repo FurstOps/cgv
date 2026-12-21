@@ -188,6 +188,8 @@ const en = {
   brief_too_long: '{n} characters: the game chat may cut it. Use the shorter version below.',
   welcome_back: 'Welcome back {name}!', welcome_back_hint: 'Choose a new password. Any other device signed in to your account is signed out.',
   a_access_reset: '{actor} reset access for {target}', a_access_reset_used: '{actor} set a new password with a reset code',
+  join_lang_hint: 'The app and the chat translation use it. You can change it later in Guild > Settings.',
+  guild_langs: 'Languages in the guild', guild_langs_hint: 'Languages the chat translation needs on the NAS:',
   a_joined: '{actor} joined the guild', a_left_guild: '{actor}: {target} left the guild', a_powers_changed: '{actor} changed the roles and powers',
   // guild
   members: 'Members', waiting: 'Waiting for approval', approve: 'Approve', reject: 'Reject',
@@ -444,6 +446,8 @@ const fr = {
   brief_too_long: '{n} caractères : le chat du jeu risque de le couper. Prends la version plus courte ci-dessous.',
   welcome_back: 'Bon retour {name} !', welcome_back_hint: 'Choisis un nouveau mot de passe. Tout autre appareil connecté à ton compte est déconnecté.',
   a_access_reset: "{actor} a réinitialisé l'accès de {target}", a_access_reset_used: '{actor} a choisi un nouveau mot de passe avec un code de réinitialisation',
+  join_lang_hint: "L'appli et la traduction du tchat l'utilisent. Tu peux la changer plus tard dans Guilde > Réglages.",
+  guild_langs: 'Langues de la guilde', guild_langs_hint: 'Langues que la traduction du tchat doit avoir sur le NAS :',
   a_joined: '{actor} a rejoint la guilde', a_left_guild: '{actor} : {target} a quitté la guilde', a_powers_changed: '{actor} a modifié les rôles et pouvoirs',
   members: 'Membres', waiting: 'En attente de validation', approve: 'Valider', reject: 'Refuser',
   role_leader: 'Chef', role_officer: 'Officier', role_member: 'Membre',

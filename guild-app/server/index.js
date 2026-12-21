@@ -169,6 +169,8 @@ app.post('/api/register', (req, res) => {
   const code = str(req.body?.code, 64);
   if (username.length < 2 && !(userCount() > 0 && openInvite(code)?.name)) fail(400, 'name_too_short');
   if (password.length < 8 || password.length > 200) fail(400, 'password_too_short');
+  // The language the player picked on the join screen: the app and chat translation use it.
+  const lang = typeof req.body?.lang === 'string' && /^[a-z]{2}$/.test(req.body.lang) ? req.body.lang : null;
 
   const id = tx(() => {
     const first = userCount() === 0;
@@ -203,6 +205,7 @@ app.post('/api/register', (req, res) => {
       uid = db.prepare('INSERT INTO users (username, pass_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(username, hashPassword(password), role, status, now()).lastInsertRowid;
     }
+    if (lang) db.prepare('UPDATE users SET lang = ?, auto_translate = 1 WHERE id = ?').run(lang, uid);
     if (invite) db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(invite.id);
     audit(username, first ? 'created_guild' : invite?.name ? 'joined' : 'asked_to_join');
     return Number(uid);
@@ -307,7 +310,7 @@ app.get('/api/events', active, (req, res) => {
 // ---------- members ----------
 app.get('/api/members', active, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.username, u.role, u.status, u.created_at,
+    `SELECT u.id, u.username, u.role, u.status, u.created_at, u.lang,
             EXISTS(SELECT 1 FROM push_subs s WHERE s.user_id = u.id) AS has_push
      FROM users u WHERE u.status IN ('active','pending')
      ORDER BY CASE u.role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, u.username`

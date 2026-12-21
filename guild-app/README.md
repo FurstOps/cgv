@@ -72,7 +72,8 @@ Les officiers voient dans la liste des membres qui n'a pas encore activé les no
 Chaque membre choisit sa langue ; un bouton « Traduire » apparaît sous les messages des autres, avec une option de traduction automatique. Deux fournisseurs possibles, à régler dans `.env` :
 
 - `TRANSLATE_PROVIDER=libretranslate` : service gratuit hébergé sur le NAS. Démarre-le avec `docker compose --profile translate up -d`. Il télécharge les modèles au premier lancement et demande environ 2 à 4 Go de RAM selon le nombre de langues (`TRANSLATE_LANGS`).
-- `TRANSLATE_PROVIDER=deepl` : service en ligne, meilleure qualité, clé gratuite jusqu'à 500 000 caractères par mois (`DEEPL_API_KEY`). Les messages traduits sortent alors du NAS.
+- `TRANSLATE_PROVIDER=deepl` : service en ligne, meilleure qualité (`DEEPL_API_KEY`). Attention : la formule gratuite « Developer » de DeepL (décembre 2026) donne un crédit unique d'1 million de caractères, pas un forfait mensuel. Les messages traduits sortent alors du NAS.
+- Quelles langues installer pour LibreTranslate : l'onglet Guilde (officiers) affiche « Langues de la guilde » et la ligne `TRANSLATE_LANGS=...` à recopier dans le `.env`. Chaque joueur choisit sa langue en s'inscrivant (préremplie avec celle du téléphone).
 
 L'interface existe en anglais et en français. Pour ajouter une langue, copie le bloc `en` dans `public/i18n.js` et traduis-le.
 

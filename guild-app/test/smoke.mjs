@@ -383,7 +383,10 @@ async function run() {
   const spaced = `${rec.code.slice(0, 3)} ${rec.code.slice(3)}`;
   assert.equal((await anon.ok('POST', '/api/invite/check', { code: spaced })).name, 'Ngọcminh');
   const ngoc = new Client();
-  const joined = await ngoc.ok('POST', '/api/register', { username: 'ignored', password: 'password7', code: spaced });
+  const joined = await ngoc.ok('POST', '/api/register', { username: 'ignored', password: 'password7', code: spaced, lang: 'vi' });
+  assert.equal(joined.user.lang, 'vi'); // the language picked on the join screen
+  assert.equal(joined.user.auto_translate, true);
+  assert.equal((await lead.ok('GET', '/api/members')).members.find((m) => m.username === 'Ngọcminh').lang, 'vi');
   assert.equal(joined.user.username, 'Ngọcminh');
   assert.equal(joined.user.status, 'active'); // no waiting for an officer
   assert.deepEqual(joined.user.powers, []);
