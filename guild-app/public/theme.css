@@ -169,3 +169,10 @@ dialog.sheet h2 { color: var(--cyan); }
 .wn-list li { display: flex; gap: .6rem; align-items: flex-start; line-height: 1.35; }
 .wn-list .wn-ico { width: 22px; height: 22px; flex: none; stroke: var(--cyan); fill: none; stroke-width: 1.8; margin-top: .05rem; }
 .card.row small { display: block; }
+/* Game slang: a small link under the chat charter, and its list. */
+.glossary-link { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: .35rem; margin: .35rem 0 0; min-height: 32px; font-size: .85rem; }
+.glossary-link .glyph { width: 15px; height: 15px; }
+.glossary-row { width: 100%; gap: .6rem; text-align: left; padding: .5rem .2rem; background: none; border: 0; border-bottom: 1px solid var(--frame); color: inherit; font: inherit; min-height: 44px; }
+button.glossary-row { cursor: pointer; }
+.glossary-list { margin-bottom: .8rem; }
+.glossary-row .muted { font-size: .85rem; }

@@ -77,6 +77,25 @@ async function run() {
   await anon.refused(401, 'POST', '/api/login', { username: 'Zinc80', password: 'nope' });
   await lead.refused(403, 'POST', '/api/help', { level: 4 }, { Origin: 'https://evil.example' }); // cross-site request
 
+  // game slang: seeded once, read by everyone, kept by officers
+  let { entries: gl } = await mem.ok('GET', '/api/glossary');
+  assert.ok(gl.find((e) => e.term === 'gg' && e.meaning === 'good game'));
+  await mem.refused(403, 'POST', '/api/glossary', { kind: 'term', term: 'Raid' });
+  await lead.refused(400, 'POST', '/api/glossary', { kind: 'abbr', term: 'gw' });
+  await lead.refused(409, 'POST', '/api/glossary', { kind: 'abbr', term: 'GG', meaning: 'x' });
+  const { id: gid } = await lead.ok('POST', '/api/glossary', { kind: 'term', term: 'Raid', fixed: { fr: 'Raid de guilde', xx1: 'no' } });
+  await lead.ok('PATCH', `/api/glossary/${gid}`, { fixed: { en: 'Guild raid' } });
+  assert.deepEqual((await mem.ok('GET', '/api/glossary')).entries.find((e) => e.id === gid).fixed, { en: 'Guild raid' });
+  await lead.ok('DELETE', `/api/glossary/${gid}`);
+  {
+    process.env.DATA_DIR = dir; // same database as the server under test
+    const { prepare } = await import('../server/glossary.js');
+    const p = prepare('gg @Zinc80, GvG ce soir avec Conquérant tkt', 'en');
+    assert.equal(p.text, "good game [1], [2] ce soir avec [3] t'inquiète");
+    assert.equal(p.restore('good game [1], [ 2 ] tonight with [3] dont worry'), 'good game @Zinc80, GvG tonight with Conquérant dont worry');
+    assert.equal(p.restore('good game, tonight'), null); // a lost placeholder falls back to a plain translation
+  }
+
   // in-game roster: seeded once, matched to accounts by name, kept by officers
   let { roster } = await mem.ok('GET', '/api/roster');
   assert.equal(roster.length, 10);
