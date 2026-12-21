@@ -1705,6 +1705,45 @@ function rulesCard({ rules, updated_at }) {
       } }, t('edit'))));
   return card;
 }
+// Game slang for the translation: abbreviations written out, game words kept or worded per language.
+async function openGlossarySheet() {
+  const { entries } = await api('GET', '/api/glossary');
+  const edit = can('chat');
+  const line = (e) => h(edit ? 'button' : 'div', { class: 'row glossary-row', type: edit ? 'button' : null, onclick: edit ? () => { closeList(); openGlossaryEntry(e); } : null },
+    h('b', {}, e.term),
+    h('span', { class: 'grow muted' }, e.kind === 'abbr' ? `→ ${e.meaning}`
+      : Object.keys(e.fixed).length ? Object.entries(e.fixed).map(([k, v]) => `${k}: ${v}`).join(' · ') : t('glossary_kept')));
+  const abbr = entries.filter((e) => e.kind === 'abbr'), terms = entries.filter((e) => e.kind === 'term');
+  const closeList = sheet(t('glossary'), () => [
+    h('p', { class: 'muted' }, t('glossary_intro')),
+    edit && h('button', { class: 'btn primary wide', type: 'button', onclick: () => { closeList(); openGlossaryEntry(); } }, t('glossary_add')),
+    h('h3', {}, t('glossary_abbr')), h('div', { class: 'glossary-list' }, abbr.length ? abbr.map(line) : h('p', { class: 'muted' }, '—')),
+    h('h3', {}, t('glossary_terms')), h('div', { class: 'glossary-list' }, terms.length ? terms.map(line) : h('p', { class: 'muted' }, '—')),
+  ]);
+}
+function openGlossaryEntry(e) {
+  const langs = Object.keys(LANGS);
+  sheet(e ? e.term : t('glossary_add'), (close) => h('form', { onsubmit: act(async (ev) => {
+    const f = new FormData(ev.target);
+    const kind = f.get('kind');
+    const fixed = {};
+    for (const l of langs) { const v = String(f.get(`fixed_${l}`) || '').trim(); if (v) fixed[l] = v; }
+    const body = { kind, term: f.get('term'), meaning: f.get('meaning') || '', fixed };
+    await api(e ? 'PATCH' : 'POST', e ? `/api/glossary/${e.id}` : '/api/glossary', body);
+    close(); openGlossarySheet();
+  }) },
+    h('div', { class: 'field' }, h('span', {}, t('glossary_kind')), chips('kind', [['abbr', t('glossary_abbr_one')], ['term', t('glossary_term_one')]], e?.kind || 'abbr')),
+    field(t('glossary_term'), h('input', { name: 'term', required: true, maxLength: 40, value: e?.term || '', placeholder: 'gg' })),
+    field(t('glossary_meaning'), h('input', { name: 'meaning', maxLength: 120, value: e?.meaning || '', placeholder: 'good game' }), t('glossary_meaning_hint')),
+    h('details', { class: 'field', open: !!(e && Object.keys(e.fixed).length) }, h('summary', {}, t('glossary_fixed')),
+      h('small', { class: 'muted' }, t('glossary_fixed_hint')),
+      langs.map((l) => field(LANGS[l], h('input', { name: `fixed_${l}`, maxLength: 60, value: e?.fixed?.[l] || '' })))),
+    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
+    e && h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => {
+      if (!confirm(t('glossary_remove_confirm', { name: e.term }))) return;
+      await api('DELETE', `/api/glossary/${e.id}`); close(); openGlossarySheet();
+    }) }, t('glossary_remove'))));
+}
 // Message text with @mentions picked out; a mention of me is highlighted.
 function richText(text, cls) {
   const me = fold(state.me.username);
@@ -1799,6 +1838,7 @@ async function viewChat() {
     h('div', { class: 'channels', role: 'tablist' }, state.channels.map((c) =>
       h('a', { href: `#chat/${c.slug}`, class: c.slug === ch.slug ? 'on' : '', role: 'tab' }, glyph(CH_ICON[c.slug] || 'hash'), t(`ch_${c.slug}`)))),
     rulesCard(rules),
+    (state.translate || can('chat')) && h('button', { class: 'link glossary-link', onclick: act(openGlossarySheet) }, glyph('chat'), t('glossary')),
     $pins,
     $messages,
     ch.can_write ? composer : h('p', { class: 'read-only' }, glyph('megaphone'), t(ch.slug === 'announcements' ? 'announce_only' : 'officers_only_write')),

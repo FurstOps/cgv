@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { db, now, tx, audit, getSetting, setSetting, UPLOAD_DIR, CHANNELS } from './db.js';
 import { notify, vapidPublicKey, activeUserIds, officerIds } from './push.js';
 import { translate, translateEnabled } from './translate.js';
+import { mountGlossary, translateWithGlossary } from './glossary.js';
 import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
 import { mountPlanets } from './planets.js';
@@ -747,7 +748,7 @@ app.post('/api/messages/:id/translate', active, async (req, res) => {
   if (!t) {
     if (!m.body) fail(400, 'empty_message');
     limit(`tr:${req.user.id}`, 120, 60e3);
-    try { t = await translate(m.body, lang); } catch (e) { console.error('translate', e.message); fail(502, 'translation_failed'); }
+    try { t = await translateWithGlossary(translate, m.body, lang); } catch (e) { console.error('translate', e.message); fail(502, 'translation_failed'); }
     db.prepare('INSERT OR REPLACE INTO translations (message_id, lang, text, detected) VALUES (?, ?, ?, ?)').run(m.id, lang, t.text, t.detected);
   }
   res.json({ text: t.text, same: t.detected === lang || t.text.trim() === m.body.trim() });
@@ -968,6 +969,7 @@ app.post('/api/war/:id/end', need('war'), (req, res) => {
 // ---------- hyper battlefield ----------
 mountBattlefield(app, { active, officer: need('battle'), isOfficer: (u) => can(u, 'battle'), broadcast, str, fail });
 mountSetups(app, { active, broadcast, str, fail, nameKey, parsePower });
+mountGlossary(app, { active, can, audit, broadcast, str, fail });
 mountPlanets(app, { active, officer: need('battle'), isOfficer: (u) => can(u, 'battle'), broadcast, str, fail, guildName: GUILD_NAME, nameKey });
 
 // ---------- reminders ----------

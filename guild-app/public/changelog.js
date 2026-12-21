@@ -6,6 +6,14 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 21, date: '2026-12-21',
+    items: [
+      { icon: 'chat',
+        en: 'Game slang in the chat: abbreviations (gg, tkt…) are written out before translating, and game words and player names stay as they are. Officers edit the list from "Game slang" under the chat charter.',
+        fr: 'Argot du jeu dans le tchat : les abréviations (gg, tkt…) sont écrites en entier avant la traduction, et les mots du jeu et les pseudos restent tels quels. Les officiers modifient la liste depuis « Argot du jeu », sous la charte du tchat.' },
+    ],
+  },
+  {
     v: 20, date: '2026-12-21',
     items: [
       { icon: 'alarm',
