@@ -6,6 +6,14 @@
 // icon: a name from GLYPHS in visuals.js.
 export const CHANGES = [
   {
+    v: 20, date: '2026-12-21',
+    items: [
+      { icon: 'alarm',
+        en: '"Call for help" is now a real button, under the artwork at the top of the Help tab.',
+        fr: '« Demander de l\'aide » est maintenant un vrai bouton, sous l\'illustration en haut de l\'onglet Aide.' },
+    ],
+  },
+  {
     v: 19, date: '2026-12-21',
     items: [
       { icon: 'users',

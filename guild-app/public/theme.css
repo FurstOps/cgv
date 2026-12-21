@@ -55,7 +55,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: 
 .view-help {
   background-image: linear-gradient(to bottom, rgba(11, 26, 46, 0) 35%, rgba(11, 26, 46, .85) 70%, var(--hangar) 100%), url('/art/hunt.webp');
   background-size: 100% min(46vw, 285px), 100% auto;
-  padding-top: max(8.5rem, calc(env(safe-area-inset-top) + 7.5rem));
+  /* The call button sits under the artwork, not on top of it. */
+  padding-top: max(calc(min(46vw, 285px) + .75rem), calc(env(safe-area-inset-top) + 8rem));
 }
 .view-war, .view-guild { padding-top: max(6.5rem, calc(env(safe-area-inset-top) + 5.5rem)); }
 .view-war {
@@ -68,8 +69,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--glow); outline: 
 }
 .view-chat { background: linear-gradient(to bottom, rgba(11, 26, 46, .55), var(--hangar) 160px), url('/art/planet.webp') top right / 220px auto no-repeat; }
 
-/* Help: the call button in the gold of the hunt banner, with its glow. */
-.call { box-shadow: inset 0 2px 0 rgba(255, 255, 255, .7), inset 0 -3px 0 rgba(140, 85, 0, .35), 0 6px 0 #a06a0a, 0 10px 22px rgba(0, 0, 0, .45), 0 0 26px rgba(247, 207, 79, .3); }
+/* Help: the call button in the gold of the hunt banner, framed like the game's big action buttons. */
+.call {
+  border: 2px solid #0b1a2e; outline: 1px solid rgba(247, 207, 79, .55); outline-offset: 3px;
+  box-shadow: inset 0 0 0 2px rgba(255, 244, 196, .55), inset 0 -4px 0 rgba(140, 85, 0, .35), 0 6px 0 #8a5a06, 0 10px 22px rgba(0, 0, 0, .5), 0 0 30px rgba(247, 207, 79, .28);
+}
+.call:active { box-shadow: inset 0 0 0 2px rgba(255, 244, 196, .45), inset 0 -2px 0 rgba(140, 85, 0, .35), 0 1px 0 #8a5a06, 0 3px 8px rgba(0, 0, 0, .4); }
+.call:focus-visible { outline: 3px solid var(--cyan); outline-offset: 4px; }
 .level { background: linear-gradient(#1f4b7c, #132f52); color: var(--signal); }
 .slot { border-color: var(--rivet); }
 .slot.filled { border-color: var(--clear); color: var(--clear); background: rgba(69, 224, 138, .08); }

@@ -103,10 +103,11 @@ textarea { resize: none; display: block; }
 .tabs a.has-news .dot { display: block; }
 
 /* help: the call button is the one loud element of the app */
-.call-wrap { margin-top: .25rem; }
+.call-wrap { margin: 0 auto; max-width: 30rem; }
 .call {
   display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 4.5rem; padding: .7rem 1.1rem .7rem .75rem;
-  border: 0; border-radius: 16px; cursor: pointer; color: var(--hangar); font: 700 1.45rem/1 var(--display); text-align: left;
+  border: 0; border-radius: 14px; cursor: pointer; color: var(--hangar); font: 700 1.4rem/1 var(--display); letter-spacing: .01em; text-align: left;
+  text-shadow: 0 1px 0 rgba(255, 240, 190, .6);
   background: linear-gradient(#ffe78a, var(--signal) 55%, #e8a512);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, .7), inset 0 -3px 0 rgba(140, 85, 0, .35), 0 6px 0 #a06a0a, 0 10px 22px rgba(0, 0, 0, .45);
   transition: transform .08s, box-shadow .08s, filter .15s;
