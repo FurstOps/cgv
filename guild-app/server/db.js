@@ -174,6 +174,8 @@ if (!hasColumn('invites', 'name')) db.exec('ALTER TABLE invites ADD COLUMN name 
 if (!hasColumn('invites', 'reset_user_id')) db.exec('ALTER TABLE invites ADD COLUMN reset_user_id INTEGER');
 // An officer can tie a roster line to an app account by hand when the names differ (XFRESS in game, Xfresss in the app).
 if (!hasColumn('roster', 'user_id')) db.exec('ALTER TABLE roster ADD COLUMN user_id INTEGER');
+// When the member last closed the app, for "seen 2 h ago" next to their name.
+if (!hasColumn('users', 'last_online')) db.exec('ALTER TABLE users ADD COLUMN last_online INTEGER');
 if (!hasColumn('help_requests', 'kind')) db.exec("ALTER TABLE help_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'");
 
 export const now = () => Date.now();
