@@ -213,6 +213,7 @@ const en = {
   roster_title: 'In-game roster ({n}/20)', roster_empty: 'Nobody on the roster yet.', roster_add: 'Add a player',
   roster_remove: 'Take off the roster', roster_remove_confirm: 'Take {name} off the roster? Their app account, if any, stays.',
   game_role: 'Rank in the game', level: 'Level', lv: 'Lv {n}', in_app: 'in the app', not_in_app: 'not in the app',
+  roster_account: 'App account', roster_account_auto: 'Found by name', roster_account_hint: 'Pick the account when the app name differs from the game name.', e_bad_account: 'That account does not exist.', e_account_already_linked: 'That account is already tied to another fighter.',
   waiting_short: 'waiting', in_roster: 'on the roster', not_in_roster: 'not on the roster',
   // settings
   settings: 'Your settings', my_language: 'Your language', auto_translate: 'Translate chat messages automatically',
@@ -473,6 +474,7 @@ const fr = {
   roster_title: 'Liste en jeu ({n}/20)', roster_empty: 'Personne dans la liste pour le moment.', roster_add: 'Ajouter un joueur',
   roster_remove: 'Retirer de la liste', roster_remove_confirm: "Retirer {name} de la liste ? Son compte dans l'appli, s'il en a un, reste.",
   game_role: 'Rang dans le jeu', level: 'Niveau', lv: 'Niv. {n}', in_app: "dans l'appli", not_in_app: "pas dans l'appli",
+  roster_account: "Compte de l'appli", roster_account_auto: 'Trouvé par le nom', roster_account_hint: "Choisis le compte quand le nom dans l'appli diffère du nom en jeu.", e_bad_account: "Ce compte n'existe pas.", e_account_already_linked: 'Ce compte est déjà relié à un autre chasseur.',
   waiting_short: 'en attente', in_roster: 'dans la liste', not_in_roster: 'absent de la liste',
   settings: 'Tes réglages', my_language: 'Ta langue', auto_translate: 'Traduire automatiquement les messages du tchat',
   translate_off: "La traduction du tchat n'est pas encore configurée sur le serveur.",
