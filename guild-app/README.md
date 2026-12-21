@@ -1,10 +1,11 @@
-# Guild Ops
+# Wing Fighter Guild
 
 Appli web installable (PWA) pour coordonner une guilde Wing Fighter, hébergée sur ton NAS.
 
 - **Aide** : un bouton pour appeler à l'aide sur un transport ou un pillage. Tous les membres reçoivent une notification, trois peuvent répondre « J'arrive ».
-- **Guerre** : tableau des ennemis, brief, attribution des cibles (qui fait tomber l'objet, qui achève), notification quand l'objet est tombé et quand le tableau est réinitialisé.
-- **Bataille** : tableau du Champ de Bataille Surpuissant (tournoi du samedi). Un officier ouvre la bataille avec son heure de début : chacun répond « Je participe » ou « Je ne peux pas », les officiers voient qui a répondu et peuvent relancer les autres, et tout le monde (sauf les absents) reçoit un rappel avant le début (10 min à 2 h, au choix). Pendant le combat : cibles à attaquer, positions à tenir, postes, **focus** et alerte « On est attaqués ! ». La carte repart de zéro à chaque partie, donc chaque bataille commence avec un tableau vide.
+- **Events** : un seul onglet pour les trois événements de guilde, avec un sous-onglet chacun (Guerre de guilde, Bataille, Planètes). Les anciens liens `#war` et `#battle` y mènent toujours.
+  - **Guerre de guilde** : tableau des ennemis, brief, attribution des cibles (qui fait tomber l'objet, qui achève), notification quand l'objet est tombé et quand le tableau est réinitialisé.
+  - **Bataille** : tableau du Champ de Bataille Surpuissant (tournoi du samedi). Un officier ouvre la bataille avec son heure de début : chacun répond « Je participe » ou « Je ne peux pas », les officiers voient qui a répondu et peuvent relancer les autres, et tout le monde (sauf les absents) reçoit un rappel avant le début (10 min à 2 h, au choix). Pendant le combat : cibles à attaquer, positions à tenir, postes, **focus** et alerte « On est attaqués ! ». La carte repart de zéro à chaque partie, donc chaque bataille commence avec un tableau vide.
 - **Configs** : chaque membre saisit ses 3 formations, affichées comme l'écran Formation du jeu (chasseur et mimétisme, set et niveaux des 4 équipements, Ultimate, gemmes, 3 drones, moteur avec rang et niveau, pilote, module, sentinelle, 3 âmes Mecha, attributs) et voit celles des autres, triées par puissance. Un catalogue de référence liste les 3 chasseurs SSR les plus joués, les mimétismes, les pilotes, drones, sentinelles et âmes Mecha (compétence et bonus) et gemmes du jeu par rareté, avec les combinaisons de sentinelles et leurs bonus (`public/catalog.js`, à compléter quand le jeu en ajoute). Les 3 formations de XFRESS sont préremplies une fois son compte validé.
 - **Tchat** : trois canaux (Général, Guerre, Builds), captures d'écran, mentions `@nom` et `@all`, traduction des messages.
 - **Guilde** : invitations, validation des nouveaux, retrait des partants, rôles, rappels programmés, journal des arrivées et départs.
@@ -44,12 +45,19 @@ Le NAS doit aussi pouvoir sortir sur Internet : les notifications passent par le
 
 ## Faire entrer et sortir les membres
 
-- Un officier crée un lien d'invitation (onglet Guilde), valable 24 h à 7 jours, pour 1 à 10 personnes.
-- Le nouveau s'inscrit avec **son nom en jeu** et reste en attente.
-- Un officier compare le nom à la liste de la guilde dans le jeu, puis valide ou refuse.
-- Quand un joueur quitte la guilde, un officier le retire : sa session, ses notifications et ses attributions de cibles sont supprimées tout de suite. S'il revient, il lui faut une nouvelle invitation et une nouvelle validation.
+Le chat du jeu n'ouvre pas les liens : tout se fait avec une adresse et un code tapés à la main.
 
-Seul le chef nomme les officiers et peut transmettre son rôle.
+1. Un officier (onglet Guilde > **Recruter un joueur**) tape le pseudo en jeu du nouveau. L'appli donne un **code à 6 chiffres** valable 24 h, à usage unique (le chat de guilde est lu par tous) et un message de moins de 125 caractères, avec le pseudo, prêt à coller dans le chat du jeu, dans la langue choisie (une version avec l'adresse espacée existe si le jeu masque les adresses). Le pseudo est ajouté à la Liste en jeu.
+2. Le nouveau tape l'adresse dans son navigateur, entre le code, choisit un mot de passe : il est dedans, sans validation (le code nominatif vaut validation).
+3. Quand un joueur quitte la guilde, un officier touche sa ligne dans la Liste en jeu > **A quitté la guilde** : il sort de la liste, perd l'accès à l'appli (session, notifications, cibles) et ses codes ne marchent plus.
+4. Si quelqu'un a utilisé le code d'un autre, ou si un membre a oublié son mot de passe : onglet Guilde > le membre > **Réinitialiser l'accès**. Il est déconnecté partout et reçoit un nouveau code de 24 h pour choisir un nouveau mot de passe.
+5. Pour un joueur déjà dans la Liste en jeu (le chef par exemple), le bouton **Code** sur sa ligne donne son code tout de suite : un premier code s'il n'a pas encore de compte, sinon un nouveau code (comme « Réinitialiser l'accès »).
+
+L'adresse affichée dans le message vient de `PUBLIC_ADDRESS` dans le `.env` (ex. `PUBLIC_ADDRESS=guilde.tailb7ec3b.ts.net`), sinon de l'adresse où l'officier a ouvert l'appli.
+
+**Rôles et pouvoirs** (onglet Guilde > Rôles et pouvoirs) : le chef nomme officiers et membres, et coche ce que les officiers et les membres ont le droit de faire (recruter, départs, liste en jeu, guerre, champ de bataille et planètes, modération du tchat, rappels). Par défaut, les officiers peuvent tout et les membres rien, comme avant. Retirer un officier et changer les rôles restent réservés au chef.
+
+Les anciens codes d'invitation à lettres marchent encore ; les inscriptions faites avec restent en attente de validation.
 
 ## Notifications sur les téléphones
 
@@ -65,7 +73,8 @@ Les officiers voient dans la liste des membres qui n'a pas encore activé les no
 Chaque membre choisit sa langue ; un bouton « Traduire » apparaît sous les messages des autres, avec une option de traduction automatique. Deux fournisseurs possibles, à régler dans `.env` :
 
 - `TRANSLATE_PROVIDER=libretranslate` : service gratuit hébergé sur le NAS. Démarre-le avec `docker compose --profile translate up -d`. Il télécharge les modèles au premier lancement et demande environ 2 à 4 Go de RAM selon le nombre de langues (`TRANSLATE_LANGS`).
-- `TRANSLATE_PROVIDER=deepl` : service en ligne, meilleure qualité, clé gratuite jusqu'à 500 000 caractères par mois (`DEEPL_API_KEY`). Les messages traduits sortent alors du NAS.
+- `TRANSLATE_PROVIDER=deepl` : service en ligne, meilleure qualité (`DEEPL_API_KEY`). Attention : la formule gratuite « Developer » de DeepL (décembre 2026) donne un crédit unique d'1 million de caractères, pas un forfait mensuel. Les messages traduits sortent alors du NAS.
+- Quelles langues installer pour LibreTranslate : l'onglet Guilde (officiers) affiche « Langues de la guilde » et la ligne `TRANSLATE_LANGS=...` à recopier dans le `.env`. Chaque joueur choisit sa langue en s'inscrivant (préremplie avec celle du téléphone).
 
 L'interface existe en anglais et en français. Pour ajouter une langue, copie le bloc `en` dans `public/i18n.js` et traduis-le.
 
@@ -73,6 +82,16 @@ L'interface existe en anglais et en français. Pour ajouter une langue, copie le
 
 - Toutes les données (base SQLite et captures d'écran) sont dans le volume Docker `guild-data`. Sauvegarde ce volume.
 - Mise à jour : remplace les fichiers puis relance `docker compose up -d --build`. Les données sont conservées.
+
+### Annoncer une nouvelle version
+
+Avant chaque mise à jour, ajoute une entrée **en tête** de `public/changelog.js` avec le numéro suivant (`v`), la date et quelques phrases courtes en anglais et en français. C'est ce numéro qui fait la version de l'appli :
+
+- les membres qui ont l'appli ouverte voient un bandeau « La version N est sortie » avec un bouton **Mettre à jour** ;
+- au premier démarrage du serveur sur cette version, les membres qui ont les notifications reçoivent une notification avec la première nouveauté (réglage « Nouvelles versions de l'appli », coupable par chacun) ;
+- après la mise à jour, chaque téléphone affiche une fois la fenêtre **Nouveautés** ; l'historique complet reste dans Guilde > Réglages.
+
+Sans nouvelle entrée, rien n'est annoncé.
 
 ## Développement
 

@@ -9,11 +9,18 @@ import { translate, translateEnabled } from './translate.js';
 import { mountBattlefield } from './battlefield.js';
 import { mountSetups } from './setups.js';
 import { mountPlanets } from './planets.js';
+import { POWERS, can, powersOf, powerTable, savePowerTable } from './powers.js';
+import { CHANGES, VERSION, itemText } from '../public/changelog.js';
 import { mountWarPlan, MAX_FIGHTERS, addSlots, nextEnemyPos, fighters, enemyLabel } from './warplan.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const GUILD_NAME = process.env.GUILD_NAME || 'Mors Principium Est';
 const GUILD_SHORT = process.env.GUILD_SHORT || 'MPE';
+// The app's own name, shown on phones and in notifications. APP_SHORT goes in the game-chat message, which is short.
+const APP_NAME = process.env.APP_NAME || 'Wing Fighter Guild';
+const APP_SHORT = process.env.APP_SHORT || 'WFG';
+// The short address recruits type by hand (e.g. mpe.furst-ops.com). Empty: the address the app is opened at.
+const PUBLIC_ADDRESS = (process.env.PUBLIC_ADDRESS || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const SESSION_DAYS = 60;
 const MAX_HELPERS = 3;
@@ -64,6 +71,13 @@ setInterval(() => { const t = now(); for (const [k, b] of buckets) if (b.reset <
 let setupCode = process.env.SETUP_CODE || getSetting('setup_code');
 if (!setupCode) { setupCode = crypto.randomBytes(6).toString('hex'); setSetting('setup_code', setupCode); }
 const userCount = () => db.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'removed'").get().n;
+// Codes are typed by hand from the game chat: ignore spaces, dashes and letter case.
+function openInvite(code) {
+  const clean = String(code || '').toUpperCase().replace(/[\s.-]/g, '');
+  if (!clean) return null;
+  const i = db.prepare('SELECT * FROM invites WHERE code = ?').get(clean);
+  return i && !i.revoked && i.expires_at > now() && i.uses < i.max_uses ? i : null;
+}
 
 // ---------- live updates (Server-Sent Events) ----------
 const streams = new Map(); // userId -> Set<res>
@@ -77,6 +91,24 @@ function broadcast(event, data = {}, only) {
 function closeStreams(uid) {
   for (const res of streams.get(uid) || []) res.end();
   streams.delete(uid);
+  wentOffline(uid);
+}
+
+// ---------- who is online ----------
+// A member is online while the app is open on one of their devices (its live-update stream is connected).
+// Going offline waits a few seconds, so a dropped connection that comes straight back does not flicker.
+const OFFLINE_GRACE = 15e3;
+const offlineTimers = new Map(); // userId -> timer
+const onlineIds = () => [...streams.keys()];
+const sendPresence = () => broadcast('presence', { online: onlineIds() });
+function wentOnline(uid) {
+  if (offlineTimers.has(uid)) { clearTimeout(offlineTimers.get(uid)); offlineTimers.delete(uid); return; }
+  sendPresence();
+}
+function wentOffline(uid) {
+  if (streams.has(uid) || offlineTimers.has(uid)) return;
+  db.prepare('UPDATE users SET last_online = ? WHERE id = ?').run(now(), uid);
+  offlineTimers.set(uid, setTimeout(() => { offlineTimers.delete(uid); if (!streams.has(uid)) sendPresence(); }, OFFLINE_GRACE).unref());
 }
 setInterval(() => { for (const set of streams.values()) for (const res of set) res.write(': ping\n\n'); }, 25000).unref();
 
@@ -118,6 +150,8 @@ const auth = (req, res, next) => {
 const active = (req, res, next) => auth(req, res, () => (req.user.status === 'active' ? next() : res.status(403).json({ error: 'not_approved' })));
 const officer = (req, res, next) => active(req, res, () => (isOfficer(req.user) ? next() : res.status(403).json({ error: 'officers_only' })));
 const leader = (req, res, next) => active(req, res, () => (req.user.role === 'leader' ? next() : res.status(403).json({ error: 'leader_only' })));
+// A route that needs one power from the Roles & powers screen.
+const need = (power) => (req, res, next) => active(req, res, () => (can(req.user, power) ? next() : res.status(403).json({ error: 'officers_only' })));
 
 function startSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -126,17 +160,17 @@ function startSession(req, res, userId) {
 }
 const publicUser = (u) => ({
   id: u.id, username: u.username, role: u.role, status: u.status, lang: u.lang,
-  auto_translate: !!u.auto_translate, notify: JSON.parse(u.notify || '{}'),
+  auto_translate: !!u.auto_translate, notify: JSON.parse(u.notify || '{}'), powers: powersOf(u),
 });
 
 // ---------- public ----------
 app.get('/api/config', (req, res) => {
-  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0 });
+  res.json({ guildName: GUILD_NAME, guildShort: GUILD_SHORT, needsSetup: userCount() === 0, address: PUBLIC_ADDRESS, appName: APP_NAME, appShort: APP_SHORT, version: VERSION });
 });
 
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json').json({
-    name: `${GUILD_NAME} Ops`, short_name: GUILD_SHORT, start_url: '/', scope: '/', display: 'standalone',
+    name: APP_NAME, short_name: 'WF Guild', start_url: '/', scope: '/', display: 'standalone',
     background_color: '#0b1a2e', theme_color: '#0b1a2e',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -148,11 +182,13 @@ app.get('/manifest.webmanifest', (req, res) => {
 
 app.post('/api/register', (req, res) => {
   limit(`reg:${req.ip}`, 10, 600e3);
-  const username = str(req.body?.username, 32).replace(/[\u0000-\u001f\u007f]/g, '');
+  let username = str(req.body?.username, 32).replace(/[\u0000-\u001f\u007f]/g, '');
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const code = str(req.body?.code, 64);
-  if (username.length < 2) fail(400, 'name_too_short');
+  if (username.length < 2 && !(userCount() > 0 && openInvite(code)?.name)) fail(400, 'name_too_short');
   if (password.length < 8 || password.length > 200) fail(400, 'password_too_short');
+  // The language the player picked on the join screen: the app and chat translation use it.
+  const lang = typeof req.body?.lang === 'string' && /^[a-z]{2}$/.test(req.body.lang) ? req.body.lang : null;
 
   const id = tx(() => {
     const first = userCount() === 0;
@@ -161,24 +197,35 @@ app.post('/api/register', (req, res) => {
       const a = Buffer.from(sha(code)), b = Buffer.from(sha(setupCode));
       if (!crypto.timingSafeEqual(a, b)) fail(403, 'bad_code');
     } else {
-      invite = db.prepare('SELECT * FROM invites WHERE code = ?').get(code.toUpperCase());
-      if (!invite || invite.revoked || invite.expires_at < now() || invite.uses >= invite.max_uses) fail(403, 'bad_code');
+      invite = openInvite(code) || fail(403, 'bad_code');
+      if (invite.reset_user_id) {
+        // Access reset: the member keeps their account, gets the new password, and every other session ends.
+        const u = db.prepare("SELECT * FROM users WHERE id = ? AND status = 'active'").get(invite.reset_user_id) || fail(403, 'bad_code');
+        db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(password), u.id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+        db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(invite.id);
+        audit(u.username, 'access_reset_used');
+        return Number(u.id);
+      }
+      // An officer made this code for one recruit by name: that name is used and no approval is needed.
+      if (invite.name) username = invite.name;
     }
     const existing = db.prepare('SELECT id, status FROM users WHERE username = ?').get(username);
     if (existing && existing.status !== 'removed') fail(409, 'name_taken');
     const role = first ? 'leader' : 'member';
-    const status = first ? 'active' : 'pending';
+    const status = first || invite?.name ? 'active' : 'pending';
     let uid;
     if (existing) {
-      // A former member coming back keeps their message history but goes through approval again.
-      db.prepare("UPDATE users SET pass_hash = ?, role = 'member', status = 'pending' WHERE id = ?").run(hashPassword(password), existing.id);
+      // A former member coming back keeps their message history; without a named invite they go through approval again.
+      db.prepare("UPDATE users SET pass_hash = ?, role = 'member', status = ? WHERE id = ?").run(hashPassword(password), status, existing.id);
       uid = existing.id;
     } else {
       uid = db.prepare('INSERT INTO users (username, pass_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(username, hashPassword(password), role, status, now()).lastInsertRowid;
     }
+    if (lang) db.prepare('UPDATE users SET lang = ?, auto_translate = 1 WHERE id = ?').run(lang, uid);
     if (invite) db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ?').run(invite.id);
-    audit(username, first ? 'created_guild' : 'asked_to_join');
+    audit(username, first ? 'created_guild' : invite?.name ? 'joined' : 'asked_to_join');
     return Number(uid);
   });
   startSession(req, res, id);
@@ -186,8 +233,16 @@ app.post('/api/register', (req, res) => {
   if (u.status === 'pending') {
     notify(officerIds(), 'admin', 'pending', { name: u.username }, { url: '/#guild' });
     broadcast('members', {}, officerIds());
-  }
+  } else broadcast('members');
   res.json({ user: publicUser(u) });
+});
+
+// The join screen asks for the code first, then greets the recruit by the name the officer typed.
+app.post('/api/invite/check', (req, res) => {
+  limit(`chk:${req.ip}`, 20, 600e3);
+  if (userCount() === 0) fail(403, 'bad_code');
+  const invite = openInvite(str(req.body?.code, 64)) || fail(403, 'bad_code');
+  res.json({ name: invite.name || null, reset: !!invite.reset_user_id });
 });
 
 app.post('/api/login', (req, res) => {
@@ -215,7 +270,7 @@ app.get('/api/me', auth, (req, res) => {
   });
 });
 
-const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin'];
+const NOTIFY_KEYS = ['help', 'war', 'reminders', 'mentions', 'chat', 'admin', 'updates'];
 app.patch('/api/me', auth, (req, res) => {
   const b = req.body || {};
   if (typeof b.lang === 'string' && /^[a-z]{2}$/.test(b.lang)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(b.lang, req.user.id);
@@ -262,27 +317,38 @@ app.post('/api/push/test', active, async (req, res) => {
 app.get('/api/events', active, (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
-  res.write('retry: 3000\n\n');
+  // Sent on every (re)connect: after a restart on a new version, open apps see it and offer to update.
+  res.write(`retry: 3000\nevent: version\ndata: ${JSON.stringify({ v: VERSION })}\n\n`);
   const uid = req.user.id;
-  if (!streams.has(uid)) streams.set(uid, new Set());
+  const first = !streams.has(uid);
+  if (first) streams.set(uid, new Set());
   streams.get(uid).add(res);
-  req.on('close', () => { streams.get(uid)?.delete(res); if (!streams.get(uid)?.size) streams.delete(uid); });
+  res.write(`event: presence\ndata: ${JSON.stringify({ online: onlineIds() })}\n\n`);
+  if (first) wentOnline(uid);
+  req.on('close', () => {
+    const set = streams.get(uid);
+    if (!set?.has(res)) return;
+    set.delete(res);
+    if (!set.size) { streams.delete(uid); wentOffline(uid); }
+  });
 });
 
 // ---------- members ----------
 app.get('/api/members', active, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.username, u.role, u.status, u.created_at,
+    `SELECT u.id, u.username, u.role, u.status, u.created_at, u.lang, u.last_online,
             EXISTS(SELECT 1 FROM push_subs s WHERE s.user_id = u.id) AS has_push
      FROM users u WHERE u.status IN ('active','pending')
      ORDER BY CASE u.role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, u.username`
   ).all();
-  res.json({ members: isOfficer(req.user) ? rows : rows.filter((r) => r.status === 'active') });
+  const online = new Set(onlineIds());
+  for (const r of rows) r.online = online.has(r.id);
+  res.json({ members: isOfficer(req.user) || can(req.user, 'recruit') ? rows : rows.filter((r) => r.status === 'active') });
 });
 
 const target = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(Number(id)) || fail(404, 'not_found');
 
-app.post('/api/members/:id/approve', officer, (req, res) => {
+app.post('/api/members/:id/approve', need('recruit'), (req, res) => {
   const t = target(req.params.id);
   if (t.status !== 'pending') fail(409, 'not_pending');
   db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(t.id);
@@ -303,12 +369,17 @@ function removeUser(t) {
   broadcast('members'); broadcast('war'); broadcast('help');
 }
 
-app.post('/api/members/:id/remove', officer, (req, res) => {
-  const t = target(req.params.id);
+// Refusing a pending request is part of recruiting; removing a member is a departure.
+function checkRemovable(t, me) {
   if (t.status === 'removed') fail(409, 'already_removed');
   if (t.role === 'leader') fail(403, 'cannot_remove_leader');
-  if (t.role === 'officer' && req.user.role !== 'leader') fail(403, 'leader_only');
-  if (t.id === req.user.id) fail(400, 'use_leave');
+  if (t.role === 'officer' && me.role !== 'leader') fail(403, 'leader_only');
+  if (t.id === me.id) fail(400, 'use_leave');
+}
+app.post('/api/members/:id/remove', active, (req, res) => {
+  const t = target(req.params.id);
+  if (!can(req.user, t.status === 'pending' ? 'recruit' : 'departures')) fail(403, 'officers_only');
+  checkRemovable(t, req.user);
   audit(req.user.username, t.status === 'pending' ? 'rejected' : 'removed', t.username);
   removeUser(t);
   res.json({ ok: true });
@@ -344,16 +415,21 @@ app.post('/api/members/:id/role', leader, (req, res) => {
 // Game names carry decorations and accents (⁓XFRΞSS⁓, Ngọcminh): compare on letters and digits only.
 const nameKey = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[Ξ∃Ǝ]/g, 'e').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const GAME_ROLES = ['leader', 'officer', 'member'];
+// The app account of a roster line: the one an officer picked, otherwise the one with the same name.
+function rosterAccount(row, statuses = ['active', 'pending']) {
+  const users = db.prepare('SELECT * FROM users').all().filter((u) => statuses.includes(u.status));
+  if (row.user_id) return users.find((u) => u.id === row.user_id) || null;
+  const linked = new Set(db.prepare('SELECT user_id FROM roster WHERE user_id IS NOT NULL').all().map((x) => x.user_id));
+  return users.find((u) => !linked.has(u.id) && nameKey(u.username) === nameKey(row.name)) || null;
+}
 
 app.get('/api/roster', active, (req, res) => {
-  const accounts = new Map();
-  for (const u of db.prepare("SELECT id, username, status FROM users WHERE status IN ('active','pending')").all()) accounts.set(nameKey(u.username), u);
   const rows = db.prepare(
-    `SELECT id, name, game_role, level, power FROM roster
+    `SELECT id, name, game_role, level, power, user_id FROM roster
      ORDER BY CASE game_role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, power DESC`
   ).all().map((r) => {
-    const a = accounts.get(nameKey(r.name));
-    return { ...r, account: a ? { id: a.id, username: a.username, status: a.status } : null };
+    const a = rosterAccount(r);
+    return { ...r, linked: !!r.user_id, account: a ? { id: a.id, username: a.username, status: a.status } : null };
   });
   res.json({ roster: rows });
 });
@@ -366,34 +442,67 @@ function rosterFields(b, row = {}) {
   const level = b.level !== undefined ? int(b.level, 0, 999, -1) : row.level ?? 0;
   const power = b.power !== undefined ? int(b.power, 0, 1e12, -1) : row.power ?? 0;
   if (level < 0 || power < 0) fail(400, 'bad_number');
-  return { name, game_role, level, power };
+  let user_id = row.user_id ?? null;
+  if (b.user_id !== undefined) {
+    user_id = b.user_id === null || b.user_id === '' ? null : Number(b.user_id);
+    if (user_id !== null && !db.prepare("SELECT 1 FROM users WHERE id = ? AND status IN ('active','pending')").get(user_id)) fail(400, 'bad_account');
+    if (user_id !== null && db.prepare('SELECT 1 FROM roster WHERE user_id = ? AND id IS NOT ?').get(user_id, row.id ?? null)) fail(409, 'account_already_linked');
+  }
+  return { name, game_role, level, power, user_id };
 }
 const rosterSave = (fn) => {
   try { return fn(); } catch (e) { if (/UNIQUE/.test(e.message)) fail(409, 'already_in_roster'); throw e; }
 };
 
-app.post('/api/roster', officer, (req, res) => {
+app.post('/api/roster', need('roster'), (req, res) => {
   const f = rosterFields(req.body || {});
-  const id = rosterSave(() => db.prepare('INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(f.name, f.game_role, f.level, f.power, now()).lastInsertRowid);
+  const id = rosterSave(() => db.prepare('INSERT INTO roster (name, game_role, level, power, user_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(f.name, f.game_role, f.level, f.power, f.user_id, now()).lastInsertRowid);
   audit(req.user.username, 'roster_added', f.name);
   broadcast('members');
   res.json({ id: Number(id) });
 });
-app.patch('/api/roster/:id', officer, (req, res) => {
+app.patch('/api/roster/:id', need('roster'), (req, res) => {
   const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
   const f = rosterFields(req.body || {}, row);
-  rosterSave(() => db.prepare('UPDATE roster SET name = ?, game_role = ?, level = ?, power = ?, updated_at = ? WHERE id = ?')
-    .run(f.name, f.game_role, f.level, f.power, now(), row.id));
+  rosterSave(() => db.prepare('UPDATE roster SET name = ?, game_role = ?, level = ?, power = ?, user_id = ?, updated_at = ? WHERE id = ?')
+    .run(f.name, f.game_role, f.level, f.power, f.user_id, now(), row.id));
+  if (f.user_id !== (row.user_id ?? null)) audit(req.user.username, 'roster_linked', f.name);
   broadcast('members');
   res.json({ ok: true });
 });
-app.delete('/api/roster/:id', officer, (req, res) => {
+app.delete('/api/roster/:id', need('roster'), (req, res) => {
   const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
   db.prepare('DELETE FROM roster WHERE id = ?').run(row.id);
   audit(req.user.username, 'roster_removed', row.name);
   broadcast('members');
   res.json({ ok: true });
+});
+
+// Someone left the guild in the game: one tap takes them off the roster, cuts their app access and drops their open invites.
+app.post('/api/roster/:id/left', need('departures'), (req, res) => {
+  const row = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id)) || fail(404, 'not_found');
+  const acc = rosterAccount(row);
+  if (acc) checkRemovable(acc, req.user);
+  tx(() => {
+    db.prepare('DELETE FROM roster WHERE id = ?').run(row.id);
+    for (const i of db.prepare('SELECT id, name FROM invites WHERE name IS NOT NULL AND revoked = 0').all()) {
+      if (nameKey(i.name) === nameKey(row.name)) db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(i.id);
+    }
+  });
+  if (acc) removeUser(acc);
+  audit(req.user.username, 'left_guild', row.name);
+  broadcast('members');
+  res.json({ ok: true, had_account: !!acc });
+});
+
+// ---------- roles & powers ----------
+app.get('/api/powers', active, (req, res) => res.json({ powers: POWERS, table: powerTable() }));
+app.put('/api/powers', leader, (req, res) => {
+  const table = savePowerTable(req.body?.table);
+  audit(req.user.username, 'powers_changed');
+  broadcast('powers');
+  res.json({ powers: POWERS, table });
 });
 
 app.get('/api/audit', officer, (req, res) => {
@@ -402,24 +511,100 @@ app.get('/api/audit', officer, (req, res) => {
 
 // ---------- invites ----------
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-app.get('/api/invites', officer, (req, res) => {
+app.get('/api/invites', need('recruit'), (req, res) => {
   res.json({
     invites: db.prepare(
-      `SELECT i.id, i.code, i.expires_at, i.max_uses, i.uses, u.username AS created_by FROM invites i
+      `SELECT i.id, i.code, i.name, i.reset_user_id IS NOT NULL AS reset, i.expires_at, i.max_uses, i.uses, u.username AS created_by FROM invites i
        JOIN users u ON u.id = i.created_by WHERE i.revoked = 0 AND i.expires_at > ? AND i.uses < i.max_uses ORDER BY i.id DESC`
     ).all(now()),
   });
 });
-app.post('/api/invites', officer, (req, res) => {
-  const hours = int(req.body?.hours, 1, 168, 48);
+// With a name: a 6-digit code for that one recruit, easy to type from the game chat, and the name joins the roster.
+// Without: the older multi-use code, whose sign-ups wait for an officer.
+// Named and reset codes last 24 hours unless asked otherwise (Fred's choice: 1 hour was too short).
+const CODE_HOURS = 24;
+const freshCode = (named) => {
+  let c;
+  do {
+    c = named ? String(crypto.randomInt(100000, 1000000)) : Array.from(crypto.randomBytes(10), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+  } while (db.prepare('SELECT 1 FROM invites WHERE code = ?').get(c) && !db.prepare('DELETE FROM invites WHERE code = ? AND (revoked = 1 OR expires_at < ? OR uses >= max_uses)').run(c, now()).changes);
+  return c;
+};
+function namedInvite(by, name, hours) {
+  const taken = db.prepare("SELECT username FROM users WHERE status IN ('active','pending')").all().some((u) => nameKey(u.username) === nameKey(name));
+  if (taken) fail(409, 'name_taken');
+  const code = tx(() => {
+    const c = freshCode(true);
+    // Earlier codes for the same recruit stop working: only the last one sent counts.
+    for (const i of db.prepare('SELECT id, name FROM invites WHERE name IS NOT NULL AND reset_user_id IS NULL AND revoked = 0').all()) {
+      if (nameKey(i.name) === nameKey(name)) db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(i.id);
+    }
+    const inRoster = db.prepare('SELECT name FROM roster').all().some((r) => nameKey(r.name) === nameKey(name));
+    if (!inRoster) {
+      db.prepare("INSERT INTO roster (name, game_role, level, power, updated_at) VALUES (?, 'member', 0, 0, ?)").run(name, now());
+      audit(by.username, 'roster_added', name);
+    }
+    db.prepare('INSERT INTO invites (code, name, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, 1)')
+      .run(c, name, by.id, now(), now() + hours * 3600e3);
+    return c;
+  });
+  audit(by.username, 'created_invite', name);
+  broadcast('members');
+  return { code, name, expires_at: now() + hours * 3600e3 };
+}
+// Reset access: someone used a member's code before them, or a member forgot their password.
+// All their sessions and their password end now; a new code lets the real player set a new password.
+function resetCode(by, t, hours) {
+  if (t.status !== 'active') fail(400, 'bad_target');
+  if (t.id !== by.id && (t.role === 'leader' || (t.role === 'officer' && by.role !== 'leader'))) fail(403, 'leader_only');
+  const code = tx(() => {
+    db.prepare('UPDATE invites SET revoked = 1 WHERE reset_user_id = ? AND revoked = 0').run(t.id);
+    const c = freshCode(true);
+    db.prepare('INSERT INTO invites (code, name, reset_user_id, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?, 1)')
+      .run(c, t.username, t.id, by.id, now(), now() + hours * 3600e3);
+    // The old password stops working too, so whoever took the account cannot sign in again.
+    db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(crypto.randomBytes(24).toString('hex')), t.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(t.id);
+    return c;
+  });
+  closeStreams(t.id);
+  audit(by.username, 'access_reset', t.username);
+  broadcast('members');
+  return { code, name: t.username, reset: true, expires_at: now() + hours * 3600e3 };
+}
+app.post('/api/invites', need('recruit'), (req, res) => {
+  const named = req.body?.name !== undefined;
+  const hours = int(req.body?.hours, 1, 168, named ? CODE_HOURS : 48);
+  const name = str(req.body?.name, 32).replace(/[\u0000-\u001f\u007f]/g, '');
+  if (named) {
+    if (name.length < 2) fail(400, 'name_too_short');
+    return res.json(namedInvite(req.user, name, hours));
+  }
   const maxUses = int(req.body?.max_uses, 1, 20, 1);
-  const code = Array.from(crypto.randomBytes(10), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
-  db.prepare('INSERT INTO invites (code, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?)')
-    .run(code, req.user.id, now(), now() + hours * 3600e3, maxUses);
-  audit(req.user.username, 'created_invite');
-  res.json({ code });
+  const code = tx(() => {
+    const c = freshCode(false);
+    db.prepare('INSERT INTO invites (code, name, created_by, created_at, expires_at, max_uses) VALUES (?, NULL, ?, ?, ?, ?)')
+      .run(c, req.user.id, now(), now() + hours * 3600e3, maxUses);
+    return c;
+  });
+  audit(req.user.username, 'created_invite', '');
+  broadcast('members');
+  res.json({ code, name: null, expires_at: now() + hours * 3600e3 });
 });
-app.delete('/api/invites/:id', officer, (req, res) => {
+app.post('/api/members/:id/reset-access', need('recruit'), (req, res) => {
+  res.json(resetCode(req.user, target(req.params.id), int(req.body?.hours, 1, 48, CODE_HOURS)));
+});
+// One tap from the in-game list: a first code if the player has no account yet, a reset code if they do.
+app.post('/api/roster/:id/code', need('recruit'), (req, res) => {
+  const r = db.prepare('SELECT * FROM roster WHERE id = ?').get(Number(req.params.id));
+  if (!r) fail(404, 'not_found');
+  const hours = int(req.body?.hours, 1, 48, CODE_HOURS);
+  const acc = rosterAccount(r);
+  if (!acc) return res.json(namedInvite(req.user, r.name, hours));
+  if (acc.status === 'pending') fail(409, 'still_pending');
+  res.json(resetCode(req.user, acc, hours));
+});
+app.delete('/api/invites/:id', need('recruit'), (req, res) => {
   db.prepare('UPDATE invites SET revoked = 1 WHERE id = ?').run(Number(req.params.id));
   res.json({ ok: true });
 });
@@ -430,7 +615,8 @@ const msgSelect = `SELECT m.id, m.channel_id, m.body, m.image, m.created_at, m.p
 export const REACTIONS = ['👍', '✅', '❌', '❤️', '😂', '🔥'];
 const chanRule = (slug) => CHANNELS.find((c) => c.slug === slug) || {};
 const canRead = (u, ch) => chanRule(ch.slug).read !== 'officers' || isOfficer(u);
-const canWrite = (u, ch) => canRead(u, ch) && (chanRule(ch.slug).write !== 'officers' || isOfficer(u));
+// The officers room stays for officers; announcements follow the "chat" power.
+const canWrite = (u, ch) => canRead(u, ch) && (chanRule(ch.slug).write !== 'officers' || (ch.slug === 'officers' ? isOfficer(u) : can(u, 'chat')));
 // Who gets live events for a channel: everyone, or only officers for the officers room.
 const audience = (ch) => (chanRule(ch.slug).read === 'officers' ? officerIds() : undefined);
 const readableChannel = (u, id) => {
@@ -477,7 +663,7 @@ app.post('/api/channels/:id/messages', active, (req, res) => {
   const lower = body.toLowerCase();
   const others = db.prepare("SELECT id, username, role FROM users WHERE status = 'active' AND id != ?").all(req.user.id)
     .filter((u) => canRead(u, ch));
-  const everyone = (isOfficer(req.user) && /(^|\s)@(all|tous)\b/.test(lower)) || ch.slug === 'announcements';
+  const everyone = (can(req.user, 'chat') && /(^|\s)@(all|tous)\b/.test(lower)) || ch.slug === 'announcements';
   const toOfficers = /(^|\s)@(officers|officiers)\b/.test(lower);
   const mentioned = others.filter((u) => everyone || (toOfficers && isOfficer(u)) || lower.includes('@' + u.username.toLowerCase())).map((u) => u.id);
   const rest = others.map((u) => u.id).filter((uid) => !mentioned.includes(uid));
@@ -493,7 +679,7 @@ app.post('/api/channels/:id/messages', active, (req, res) => {
 
 app.delete('/api/messages/:id', active, (req, res) => {
   const { m, ch } = messageOf(req.user, req.params.id);
-  if (m.user_id !== req.user.id && !isOfficer(req.user)) fail(403, 'officers_only');
+  if (m.user_id !== req.user.id && !can(req.user, 'chat')) fail(403, 'officers_only');
   db.prepare('UPDATE messages SET deleted = 1, pinned_at = NULL WHERE id = ?').run(m.id);
   if (m.user_id !== req.user.id) {
     const author = db.prepare('SELECT username FROM users WHERE id = ?').get(m.user_id)?.username || '?';
@@ -519,19 +705,33 @@ app.post('/api/messages/:id/react', active, (req, res) => {
 
 // Pinned messages: officers keep the rules and the news of the moment at the top of a channel.
 app.post('/api/messages/:id/pin', active, (req, res) => {
-  if (!isOfficer(req.user)) fail(403, 'officers_only');
+  if (!can(req.user, 'chat')) fail(403, 'officers_only');
   const { m, ch } = messageOf(req.user, req.params.id);
   const pin = req.body?.pinned !== false;
   db.prepare('UPDATE messages SET pinned_at = ? WHERE id = ?').run(pin ? now() : null, m.id);
   broadcast('pins', { channel_id: ch.id, id: m.id, pinned_at: pin ? now() : null }, audience(ch));
   res.json({ pins: pinsOf(ch.id) });
 });
+// Home screen: the last message of each channel the member can read, and how many others wrote since the
+// message ids the phone last showed (?seen=channelId:messageId,...). A channel never opened counts as read.
+app.get('/api/chat/summary', active, (req, res) => {
+  const seen = new Map(String(req.query.seen || '').split(',').map((p) => p.split(':').map(Number))
+    .filter(([c, m]) => Number.isInteger(c) && Number.isInteger(m) && m >= 0));
+  const lastOf = db.prepare(`${msgSelect} WHERE m.channel_id = ? AND m.deleted = 0 ORDER BY m.id DESC LIMIT 1`);
+  const countAfter = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE channel_id = ? AND deleted = 0 AND id > ? AND user_id != ?');
+  const channels = channelsFor(req.user).map((c) => {
+    const last = lastOf.get(c.id) || null;
+    const unread = last && seen.has(c.id) ? Math.min(99, countAfter.get(c.id, seen.get(c.id), req.user.id).n) : 0;
+    return { id: c.id, slug: c.slug, unread, last: last && { id: last.id, username: last.username, body: last.body.slice(0, 140), image: !!last.image, created_at: last.created_at } };
+  });
+  res.json({ channels });
+});
 app.get('/api/channels/:id/pins', active, (req, res) => res.json({ pins: pinsOf(readableChannel(req.user, req.params.id).id) }));
 
 // The chat charter, short and editable by officers. Empty means the app's default text.
 app.get('/api/chat-rules', active, (req, res) => res.json({ rules: getSetting('chat_rules') || '', updated_at: Number(getSetting('chat_rules_at')) || 0 }));
 app.put('/api/chat-rules', active, (req, res) => {
-  if (!isOfficer(req.user)) fail(403, 'officers_only');
+  if (!can(req.user, 'chat')) fail(403, 'officers_only');
   const rules = typeof req.body?.rules === 'string' ? req.body.rules.trim().slice(0, 3000) : fail(400, 'bad_request');
   setSetting('chat_rules', rules); setSetting('chat_rules_at', String(now()));
   audit(req.user.username, 'chat_rules');
@@ -628,7 +828,7 @@ app.post('/api/help/:id/close', active, (req, res) => {
 });
 
 // ---------- guild war ----------
-const warPlan = mountWarPlan(app, { active, officer, isOfficer, broadcast, fail, nameKey });
+const warPlan = mountWarPlan(app, { active, officer: need('war'), isOfficer: (u) => can(u, 'war'), broadcast, fail, rosterAccount });
 const activeWar = () => db.prepare("SELECT * FROM wars WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
 const warById = (id) => db.prepare("SELECT * FROM wars WHERE id = ? AND status = 'active'").get(Number(id)) || fail(404, 'not_found');
 
@@ -643,24 +843,24 @@ app.get('/api/war', active, (req, res) => {
   res.json({ war: { ...war, enemies, plan: warPlan.plan(war.id) } });
 });
 
-app.post('/api/war', officer, (req, res) => {
+app.post('/api/war', need('war'), (req, res) => {
   const opponent = str(req.body?.opponent, 60) || fail(400, 'name_too_short');
   db.prepare("UPDATE wars SET status = 'ended' WHERE status = 'active'").run();
   const { lastInsertRowid: warId } = db.prepare('INSERT INTO wars (opponent, created_by, created_at) VALUES (?, ?, ?)').run(opponent, req.user.id, now());
   // The game matches us with a guild of the same size: open an enemy grid as big as ours, powers to type in.
   addSlots(Number(warId), fighters().length);
   broadcast('war');
-  notify(activeUserIds(req.user.id), 'war', 'war_start', { opponent }, { url: '/#war', tag: 'war' });
+  notify(activeUserIds(req.user.id), 'war', 'war_start', { opponent }, { url: '/#events/war', tag: 'war' });
   res.json({ ok: true });
 });
 
-app.patch('/api/war/:id', officer, (req, res) => {
+app.patch('/api/war/:id', need('war'), (req, res) => {
   const war = warById(req.params.id);
   if (typeof req.body?.opponent === 'string' && str(req.body.opponent, 60)) db.prepare('UPDATE wars SET opponent = ? WHERE id = ?').run(str(req.body.opponent, 60), war.id);
   if (typeof req.body?.brief === 'string') {
     const brief = req.body.brief.trim().slice(0, 4000);
     db.prepare('UPDATE wars SET brief = ? WHERE id = ?').run(brief, war.id);
-    if (brief && brief !== war.brief) notify(activeUserIds(req.user.id), 'war', 'brief', { name: req.user.username }, { url: '/#war', tag: 'war-brief' });
+    if (brief && brief !== war.brief) notify(activeUserIds(req.user.id), 'war', 'brief', { name: req.user.username }, { url: '/#events/war', tag: 'war-brief' });
   }
   broadcast('war');
   res.json({ ok: true });
@@ -676,7 +876,7 @@ export function parsePower(s) {
   return Math.round((parseFloat(n) || 0) * mult);
 }
 
-app.post('/api/war/:id/enemies', officer, (req, res) => {
+app.post('/api/war/:id/enemies', need('war'), (req, res) => {
   const war = warById(req.params.id);
   // One enemy per line: a name, optionally followed by a power ("BoyPho 7.88M").
   const lines = String(req.body?.text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40);
@@ -699,7 +899,7 @@ app.post('/api/war/:id/enemies', officer, (req, res) => {
 function resetBoard(war, exceptId) {
   db.prepare('UPDATE wars SET round = round + 1 WHERE id = ?').run(war.id);
   db.prepare("UPDATE enemies SET state = 'alive', item = 'unknown' WHERE war_id = ?").run(war.id);
-  notify(activeUserIds(exceptId), 'war', 'reset', { round: war.round + 1 }, { urgent: true, url: '/#war', tag: 'war-reset' });
+  notify(activeUserIds(exceptId), 'war', 'reset', { round: war.round + 1 }, { urgent: true, url: '/#events/war', tag: 'war-reset' });
 }
 
 app.patch('/api/enemies/:id', active, (req, res) => {
@@ -716,11 +916,11 @@ app.patch('/api/enemies/:id', active, (req, res) => {
     const v = b[slot] === null ? null : Number(b[slot]);
     if (v !== null && !db.prepare("SELECT 1 FROM users WHERE id = ? AND status = 'active'").get(v)) fail(400, 'bad_target');
     // Members may take a free slot or give theirs back; officers assign anyone.
-    const allowed = isOfficer(me) || (v === me.id && e[slot] === null) || (v === null && e[slot] === me.id);
+    const allowed = can(me, 'war') || (v === me.id && e[slot] === null) || (v === null && e[slot] === me.id);
     if (!allowed) fail(403, 'officers_only');
     set[slot] = v;
   }
-  if (isOfficer(me)) {
+  if (can(me, 'war')) {
     if (typeof b.name === 'string') set.name = str(b.name, 40); // optional: the power is what identifies an enemy
     if (b.power !== undefined) set.power = parsePower(b.power);
     if (typeof b.note === 'string') set.note = str(b.note, 120);
@@ -730,7 +930,7 @@ app.patch('/api/enemies/:id', active, (req, res) => {
   db.prepare(`UPDATE enemies SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => set[k]), e.id);
 
   const name = enemyLabel({ ...e, ...set });
-  const o = { urgent: true, url: '/#war', tag: `enemy-${e.id}` };
+  const o = { urgent: true, url: '/#events/war', tag: `enemy-${e.id}` };
   for (const [slot, role] of [['breaker_id', 'breaker'], ['finisher_id', 'finisher']]) {
     if (set[slot] && set[slot] !== e[slot] && set[slot] !== me.id) notify([set[slot]], 'war', 'assigned', { enemy: name, role }, o);
   }
@@ -748,27 +948,27 @@ app.patch('/api/enemies/:id', active, (req, res) => {
   res.json({ ok: true, reset });
 });
 
-app.delete('/api/enemies/:id', officer, (req, res) => {
+app.delete('/api/enemies/:id', need('war'), (req, res) => {
   db.prepare('DELETE FROM enemies WHERE id = ?').run(Number(req.params.id));
   broadcast('war');
   res.json({ ok: true });
 });
-app.post('/api/war/:id/reset', officer, (req, res) => {
+app.post('/api/war/:id/reset', need('war'), (req, res) => {
   const war = warById(req.params.id);
   resetBoard(war, req.user.id);
   broadcast('war', { reset: true, round: war.round + 1 });
   res.json({ ok: true });
 });
-app.post('/api/war/:id/end', officer, (req, res) => {
+app.post('/api/war/:id/end', need('war'), (req, res) => {
   db.prepare("UPDATE wars SET status = 'ended' WHERE id = ?").run(warById(req.params.id).id);
   broadcast('war');
   res.json({ ok: true });
 });
 
 // ---------- hyper battlefield ----------
-mountBattlefield(app, { active, officer, isOfficer, broadcast, str, fail });
+mountBattlefield(app, { active, officer: need('battle'), isOfficer: (u) => can(u, 'battle'), broadcast, str, fail });
 mountSetups(app, { active, broadcast, str, fail, nameKey, parsePower });
-mountPlanets(app, { active, officer, isOfficer, broadcast, str, fail, guildName: GUILD_NAME, nameKey });
+mountPlanets(app, { active, officer: need('battle'), isOfficer: (u) => can(u, 'battle'), broadcast, str, fail, guildName: GUILD_NAME, nameKey });
 
 // ---------- reminders ----------
 app.get('/api/reminders', active, (req, res) => {
@@ -779,7 +979,7 @@ app.get('/api/reminders', active, (req, res) => {
     ).all(),
   });
 });
-app.post('/api/reminders', officer, (req, res) => {
+app.post('/api/reminders', need('reminders'), (req, res) => {
   const title = str(req.body?.title, 80) || fail(400, 'name_too_short');
   const fireAt = Number(req.body?.fire_at);
   if (!Number.isFinite(fireAt) || fireAt < now() - 60e3 || fireAt > now() + 366 * 864e5) fail(400, 'bad_time');
@@ -789,7 +989,7 @@ app.post('/api/reminders', officer, (req, res) => {
   broadcast('reminders');
   res.json({ ok: true });
 });
-app.delete('/api/reminders/:id', officer, (req, res) => {
+app.delete('/api/reminders/:id', need('reminders'), (req, res) => {
   db.prepare('DELETE FROM reminders WHERE id = ?').run(Number(req.params.id));
   broadcast('reminders');
   res.json({ ok: true });
@@ -829,7 +1029,27 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'server_error' });
 });
 
+// The first start on a new version tells members by push what changed (once per version).
+function announceVersion() {
+  const last = Number(getSetting('announced_version') || 0);
+  if (last >= VERSION) return;
+  setSetting('announced_version', String(VERSION));
+  if (userCount() === 0) return;
+  const entry = CHANGES[0];
+  const members = db.prepare("SELECT id, lang FROM users WHERE status = 'active'").all();
+  // One push per language so each member reads the first change in their own words.
+  const byLang = new Map();
+  for (const u of members) { const l = entry.items[0][u.lang] ? u.lang : 'en'; byLang.set(l, [...(byLang.get(l) || []), u.id]); }
+  for (const [lang, ids] of byLang) {
+    const title = lang === 'fr' ? `${APP_NAME} : version ${VERSION}` : `${APP_NAME}: version ${VERSION}`;
+    const more = entry.items.length - 1;
+    const body = itemText(entry.items[0], lang) + (more > 0 ? (lang === 'fr' ? ` (+${more} nouveauté${more > 1 ? 's' : ''})` : ` (+${more} more)`) : '');
+    notify(ids, 'updates', null, {}, { raw: [title, body], tag: `version-${VERSION}`, url: '/#whatsnew', ttl: 86400 }).catch(() => {});
+  }
+}
+
 app.listen(PORT, () => {
-  console.log(`${GUILD_NAME} Ops listening on port ${PORT}`);
+  console.log(`${APP_NAME} (${GUILD_NAME}) v${VERSION} listening on port ${PORT}`);
   if (userCount() === 0) console.log(`\n  No account yet. Create the leader account with this setup code: ${setupCode}\n`);
+  announceVersion();
 });

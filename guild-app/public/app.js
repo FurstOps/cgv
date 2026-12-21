@@ -1,12 +1,15 @@
-import { t, setLang, errorText, LANGS, uiLang } from './i18n.js';
+import { t, setLang, errorText, LANGS, uiLang, BRIEFS, brief } from './i18n.js';
 import { portrait, avatar, meter, pips, ring, donut, bars, stat, glyph, titled, gemIcon, planetIcon, slug } from './visuals.js';
+import { CHANGES, VERSION, itemText } from './changelog.js';
 import { GEMS, GEM_CABINS, FIGHTERS, SKINS, PILOTS, DRONES, SENTINELS, MECHA_SOULS, COMBOS, RARITIES, ENGINES, rarityOf } from './catalog.js';
 
-const TABS = ['help', 'war', 'battle', 'builds', 'chat', 'guild'];
+const TABS = ['home', 'help', 'events', 'builds', 'chat', 'guild'];
+// The Events tab holds the three guild events of the game, one sub-tab each.
+const EVENT_VIEWS = ['war', 'field', 'planets'];
 
 // ---------- tiny helpers ----------
 const $app = document.getElementById('app');
-const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'help', channel: 'general', members: [], pushOn: false };
+const state = { config: null, me: null, vapidKey: null, translate: false, channels: [], tab: 'home', eventsView: 'war', channel: 'general', members: [], pushOn: false };
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -55,10 +58,53 @@ const act = (fn) => async (ev) => {
 };
 
 const isOfficer = () => state.me.role === 'leader' || state.me.role === 'officer';
+// Powers ticked by the leader on the Roles & powers screen (recruit, departures, roster, war, battle, chat, reminders).
+const can = (power) => state.me.role === 'leader' || (state.me.powers || []).includes(power);
 const fmtPower = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : n ? String(n) : '?');
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(uiLang, { hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ms) => new Date(ms).toLocaleString(uiLang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtLeft = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+
+// ---------- who is online ----------
+// The server sends the ids of members who have the app open. Dots and labels update in place, without redrawing.
+state.online = new Set();
+state.seen = {}; // userId -> when we saw them go offline in this session
+const isOnline = (uid) => state.online.has(uid);
+const fmtAgo = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return t('ago_now');
+  if (m < 60) return t('ago_min', { n: m });
+  const hrs = Math.round(m / 60);
+  return hrs < 48 ? t('ago_h', { n: hrs }) : t('ago_d', { n: Math.round(hrs / 24) });
+};
+const presenceText = (uid) => {
+  if (isOnline(uid)) return t('online');
+  const last = state.seen[uid] || state.members.find((m) => m.id === uid)?.last_online;
+  return last ? t('seen_ago', { t: fmtAgo(last) }) : '';
+};
+// Avatar with a green dot while the member has the app open. uid may be missing (no account yet).
+function liveAvatar(uid, name, opts) {
+  const a = avatar(name, opts);
+  if (uid) a.append(h('i', { class: `presence${isOnline(uid) ? ' on' : ''}`, 'data-presence': uid }));
+  return a;
+}
+const presenceLabel = (uid) => h('small', { class: `presence-text${isOnline(uid) ? ' on' : ''}`, 'data-presence-text': uid }, presenceText(uid));
+const onlineCount = () => h('span', { class: 'presence-count', 'data-online-count': '' }, t('n_online', { n: state.online.size }));
+// Returns true when someone came online or went offline.
+function setOnline(ids) {
+  const next = new Set(ids);
+  const changed = next.size !== state.online.size || [...next].some((id) => !state.online.has(id));
+  for (const uid of state.online) if (!next.has(uid)) state.seen[uid] = Date.now();
+  state.online = next;
+  for (const el of document.querySelectorAll('[data-presence]')) el.classList.toggle('on', next.has(Number(el.dataset.presence)));
+  for (const el of document.querySelectorAll('[data-presence-text]')) {
+    const uid = Number(el.dataset.presenceText);
+    el.textContent = presenceText(uid);
+    el.classList.toggle('on', next.has(uid));
+  }
+  for (const el of document.querySelectorAll('[data-online-count]')) el.textContent = t('n_online', { n: next.size });
+  return changed;
+}
 // Time left in a ring: "45m", "2h", "3h12".
 const fmtShort = (ms) => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}` : `${m}m`; };
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -83,21 +129,32 @@ const chips = (name, options, selected) =>
 // ---------- boot ----------
 async function boot() {
   state.config = await api('GET', '/api/config');
-  document.title = `${state.config.guildShort} Ops`;
+  document.title = state.config.appName || 'Wing Fighter Guild';
   try { await loadMe(); } catch { state.me = null; }
-  const [tab, sub] = location.hash.slice(1).split('/');
+  const [tab, sub] = parseHash();
   if (TABS.includes(tab)) state.tab = tab;
   routeSub(tab, sub);
   render();
+  checkVersion(state.config.version);
+  // Opened from the "new version" notification.
+  if (location.hash === '#whatsnew') { if (state.me?.status === 'active') openWhatsNew(CHANGES.slice(0, 3)); history.replaceState(null, '', '#home'); }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.go) { location.hash = e.data.go.replace(/^\/?#?/, ''); } });
   }
 }
-// #chat/war opens a channel, #battle/planets opens the Planet War board.
+// War and Battle now live under Events; old links (#war, #battle, #battle/planets, saved notifications) still land there.
+function parseHash() {
+  const [tab, sub] = location.hash.slice(1).split('/');
+  if (tab === 'war') return ['events', 'war'];
+  if (tab === 'battle') return ['events', sub === 'planets' ? 'planets' : 'field'];
+  return [tab, sub];
+}
+// #chat/war opens a channel, #events/planets opens the Planet War board.
 function routeSub(tab, sub) {
   if (!sub) return;
-  if (tab === 'battle') state.battleView = sub === 'planets' ? 'planets' : 'field';
+  if (tab === 'events') state.eventsView = EVENT_VIEWS.includes(sub) ? sub : 'war';
+  else if (tab === 'guild') state.guildView = sub === 'roles' ? 'roles' : 'main';
   else state.channel = sub;
 }
 async function loadMe() {
@@ -109,7 +166,8 @@ async function loadMe() {
   if (tz && state.me.status === 'active') api('PATCH', '/api/me', { tz }).catch(() => {});
 }
 window.addEventListener('hashchange', () => {
-  const [tab, sub] = location.hash.slice(1).split('/');
+  if (location.hash === '#whatsnew') { if (state.me?.status === 'active') openWhatsNew(CHANGES.slice(0, 3)); history.replaceState(null, '', `#${state.tab}`); return; }
+  const [tab, sub] = parseHash();
   if (!TABS.includes(tab)) return;
   routeSub(tab, sub);
   if (tab !== state.tab || sub) { state.tab = tab; if (state.me?.status === 'active') renderTab(); }
@@ -121,34 +179,60 @@ function render() {
   renderShell();
   connectEvents();
   syncPush();
+  showNewsOnce();
 }
 
 // ---------- sign in / join ----------
-function renderAuth(mode) {
-  const invite = new URLSearchParams(location.search).get('invite') || '';
+function renderAuth(mode, invite) {
+  const linkCode = new URLSearchParams(location.search).get('invite') || '';
   const setup = state.config.needsSetup;
-  mode = mode || (setup || invite ? 'join' : 'login');
+  mode = mode || (setup ? 'join' : 'code');
+  const screen = (...kids) => $app.replaceChildren(h('main', { class: 'auth' },
+    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
+    h('h1', {}, state.config.guildName), ...kids));
+
+  // The player's language, guessed from the phone and changeable here: the whole join flow,
+  // the app and chat translation follow it.
+  state.joinLang ||= LANGS[(navigator.language || 'en').slice(0, 2)] ? (navigator.language || 'en').slice(0, 2) : 'en';
+  const langField = () => field(t('my_language'), h('select', { name: 'lang', onchange: (e) => { state.joinLang = e.target.value; setLang(state.joinLang); renderAuth(mode, invite); } },
+    Object.entries(LANGS).map(([c, n]) => h('option', { value: c, selected: c === state.joinLang }, n))), t('join_lang_hint'));
+
+  // Step 1 for a recruit: only the code an officer gave in the game chat.
+  if (mode === 'code') {
+    const input = h('input', { name: 'code', required: true, value: linkCode, autocomplete: 'one-time-code', inputMode: 'numeric', class: 'code-input', maxLength: 24, autocapitalize: 'characters' });
+    screen(
+      h('form', { class: 'auth-form', onsubmit: act(async () => {
+        const code = input.value.trim();
+        const { name } = await api('POST', '/api/invite/check', { code });
+        renderAuth('join', { code, name });
+      }) },
+        langField(),
+        field(t('join_code_label'), input, t('join_code_hint')),
+        h('button', { class: 'btn primary', type: 'submit' }, t('next'))),
+      h('button', { class: 'link', onclick: () => renderAuth('login') }, t('have_account')));
+    if (!linkCode) setTimeout(() => input.focus(), 50);
+    return;
+  }
+  // Step 2: with a code made for one recruit, the name is already known, only a password is left.
   const joining = mode === 'join';
+  const named = joining && invite?.name;
   const form = h('form', { class: 'auth-form', onsubmit: act(async (e) => {
     const f = new FormData(e.target);
-    const body = { username: f.get('username'), password: f.get('password'), code: f.get('code') };
+    const body = { username: named ? invite.name : f.get('username'), password: f.get('password'), code: invite?.code || f.get('code'), ...(joining && { lang: state.joinLang }) };
     await api('POST', joining ? '/api/register' : '/api/login', body);
     history.replaceState(null, '', '/');
     state.config = await api('GET', '/api/config');
     await loadMe();
     render();
   }) },
-    joining && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, value: invite, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
-    field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
+    joining && !invite && langField(),
+    joining && !invite && field(setup ? t('setup_code') : t('invite_code'), h('input', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'characters' }), setup && t('setup_hint')),
+    named ? h('p', { class: 'welcome' }, h('b', {}, t(invite.reset ? 'welcome_back' : 'welcome_name', { name: invite.name })), h('br'), h('small', { class: 'muted' }, t(invite.reset ? 'welcome_back_hint' : 'welcome_hint')))
+      : field(t('username'), h('input', { name: 'username', required: true, maxLength: 32, autocomplete: 'username' }), joining && t('username_hint')),
     field(t('password'), h('input', { name: 'password', type: 'password', required: true, minLength: joining ? 8 : 1, autocomplete: joining ? 'new-password' : 'current-password' }), joining && t('password_hint')),
-    h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : t('join')) : t('sign_in')),
+    h('button', { class: 'btn primary', type: 'submit' }, joining ? (setup ? t('create_guild') : named ? t('join_enter') : t('join')) : t('sign_in')),
   );
-  $app.replaceChildren(h('main', { class: 'auth' },
-    h('img', { class: 'crest', src: '/icons/icon-192.png', alt: '', width: 84, height: 84 }),
-    h('h1', {}, state.config.guildName),
-    form,
-    !setup && h('button', { class: 'link', onclick: () => renderAuth(joining ? 'login' : 'join') }, joining ? t('have_account') : t('have_invite')),
-  ));
+  screen(form, !setup && h('button', { class: 'link', onclick: () => renderAuth(joining ? 'login' : 'code') }, joining ? t('have_account') : t('have_invite')));
 }
 
 function renderPending() {
@@ -170,10 +254,12 @@ const signOut = act(async () => {
 
 // ---------- shell ----------
 const ICONS = {
+  home: 'M4 4h7v7H4V4Zm9 0h7v7h-7V4Zm-9 9h7v7H4v-7Zm9 0h7v7h-7v-7Z',
   help: 'M12 3 2 20h20L12 3Zm0 6v5m0 3v.5',
   war: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   chat: 'M4 5h16v11H9l-5 4V5Z',
   battle: 'M5 21V4m0 0h11l-2 4 2 4H5',
+  events: 'm4 4 11 11m-3 3 4-4m1 1 3 3M20 4 9 15m3 3-4-4m-1 1-3 3',
   builds: 'M12 2.5 10 9l-7 4.5V16l7-2 .6 4.5L8.5 20v1.5h7V20l-2.1-1.5.6-4.5 7 2v-2.5L14 9l-2-6.5Z',
   guild: 'M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.500 8-9V6l-8-3Z',
 };
@@ -194,7 +280,7 @@ function renderShell() {
   $app.replaceChildren($view, nav);
   renderTab();
 }
-const badges = { help: false, war: false, battle: false, builds: false, chat: false, guild: false };
+const badges = { home: false, help: false, events: false, builds: false, chat: false, guild: false };
 function setBadge(tab, on) {
   badges[tab] = on && state.tab !== tab;
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('has-news', badges[a.dataset.tab]));
@@ -202,8 +288,49 @@ function setBadge(tab, on) {
 function renderTab() {
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === state.tab));
   setBadge(state.tab, false);
-  $view.className = `view view-${state.tab}`;
-  ({ help: viewHelp, war: viewWar, battle: viewBattle, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+  // Each event keeps its own artwork: war art for the guild war, battle art for the other two.
+  $view.className = `view view-${state.tab}` + (state.tab === 'events' ? ` view-${state.eventsView === 'war' ? 'war' : 'battle'}` : '');
+  ({ home: viewHome, help: viewHelp, events: viewEvents, builds: viewBuilds, chat: viewChat, guild: viewGuild })[state.tab]().catch((e) => toast(errorText(e.code || 'generic'), true));
+}
+
+// ---------- new versions ----------
+// The server says which version it runs (on each live-updates connection and in /api/config). When it is newer
+// than the code loaded in this phone, a banner offers to reload. After the reload, "What's new" sums up the changes.
+function checkVersion(v) {
+  if (!(v > VERSION) || document.querySelector('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar', role: 'status' },
+    glyph('star', 'upd-ico'),
+    h('span', { class: 'grow' }, h('b', {}, t('upd_ready', { v })), h('small', {}, t('upd_hint'))),
+    h('button', { class: 'btn primary', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+      location.reload();
+    } }, t('upd_now')));
+  document.body.append(bar);
+}
+// A phone left in the background loses the live connection: ask again when the app comes back to the screen.
+let versionAsked = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || Date.now() - versionAsked < 60000) return;
+  versionAsked = Date.now();
+  fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => checkVersion(c.version)).catch(() => {});
+});
+// Shown once per version and per phone. A phone that never saw it gets the last versions (at most 3).
+function showNewsOnce() {
+  const seen = Number(localStorage.getItem('seenVersion')) || 0;
+  if (seen >= VERSION) return;
+  const news = CHANGES.filter((c) => c.v > seen).slice(0, 3);
+  localStorage.setItem('seenVersion', String(VERSION));
+  if (location.hash !== '#whatsnew' && news.length) openWhatsNew(news);
+}
+function openWhatsNew(entries) {
+  localStorage.setItem('seenVersion', String(VERSION));
+  sheet(t('wn_title'), (close) => [
+    ...entries.map((c) => h('section', { class: 'wn-version' },
+      h('h3', {}, t('wn_version', { v: c.v }), ' ', h('small', { class: 'muted' }, new Date(c.date + 'T12:00:00').toLocaleDateString(uiLang, { day: 'numeric', month: 'long', year: 'numeric' }))),
+      h('ul', { class: 'wn-list' }, c.items.map((it) => h('li', {}, glyph(it.icon || 'star', 'wn-ico'), h('span', {}, itemText(it, uiLang))))))),
+    h('button', { class: 'btn primary wide', onclick: close }, t('wn_ok')),
+  ]);
 }
 
 // ---------- live updates ----------
@@ -211,28 +338,34 @@ let events;
 function connectEvents() {
   if (events) return;
   events = new EventSource('/api/events');
-  const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else setBadge(tab, true); };
+  // The home screen sums up every tab, so any change redraws it (at most every 1.5 s).
+  let homeTimer;
+  const refreshHome = () => { if (state.tab !== 'home' || homeTimer) return; homeTimer = setTimeout(() => { homeTimer = null; if (state.tab === 'home' && !document.querySelector('dialog[open]')) renderTab(); }, 1500); };
+  const refresh = (tab) => () => { if (state.tab === tab) renderTab(); else { setBadge(tab, true); refreshHome(); } };
+  events.addEventListener('version', (e) => checkVersion(JSON.parse(e.data).v));
   events.addEventListener('help', refresh('help'));
   events.addEventListener('war', (e) => {
     const d = JSON.parse(e.data);
     if (d.reset) toast(t('board_reset', { n: d.round }));
-    refresh('war')();
+    refresh('events')();
   });
   events.addEventListener('bf', (e) => {
     const d = JSON.parse(e.data);
     if (d.alert) toast(t('bf_alert_toast', { name: d.alert }), true);
-    refresh('battle')();
+    refresh('events')();
   });
   events.addEventListener('pw', (e) => {
     const d = JSON.parse(e.data);
     if (d.lost) toast(t('pw_lost_toast', { name: d.lost, level: d.level }), true);
-    if (state.tab === 'battle' && document.querySelector('dialog[open]')) return;
-    refresh('battle')();
+    if (state.tab === 'events' && document.querySelector('dialog[open]')) return;
+    refresh('events')();
   });
   events.addEventListener('setups', () => { if (state.tab === 'builds' && state.buildsView !== 'catalog' && !document.querySelector('dialog[open]')) renderTab(); });
-  events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); });
-  events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); });
-  events.addEventListener('message', (e) => onMessage(JSON.parse(e.data)));
+  events.addEventListener('presence', (e) => { if (setOnline(JSON.parse(e.data).online)) refreshHome(); });
+  events.addEventListener('members', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
+  events.addEventListener('powers', async () => { await loadMe(); renderTab(); });
+  events.addEventListener('reminders', () => { if (state.tab === 'guild') renderTab(); refreshHome(); });
+  events.addEventListener('message', (e) => { onMessage(JSON.parse(e.data)); refreshHome(); });
   events.addEventListener('message_deleted', (e) => document.querySelector(`[data-msg="${JSON.parse(e.data).id}"]`)?.remove());
   events.addEventListener('reaction', (e) => { const d = JSON.parse(e.data); document.querySelector(`[data-msg="${d.id}"]`)?.setReactions?.(d.reactions); });
   events.addEventListener('pins', (e) => { if (state.tab === 'chat' && JSON.parse(e.data).channel_id === chan().id) refreshPins?.(); });
@@ -240,6 +373,204 @@ function connectEvents() {
   // If the stream drops for good (removed from the guild, session ended), fall back to the sign-in screen.
   events.onerror = async () => { try { await api('GET', '/api/me'); } catch { /* handled by api() */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me?.status === 'active') renderTab(); });
+}
+
+// ---------- home ----------
+// One screen to see where the guild stands: what needs you now, then one tile per part of the app.
+// Every tile opens its tab. Tones: gold = something for you to do, bad = alarm, cyan = going on, idle = nothing.
+const chatSeen = () => { try { return JSON.parse(localStorage.chatSeen || '{}'); } catch { return {}; } };
+function markSeen(chId, msgId) {
+  if (!msgId) return;
+  const s = chatSeen();
+  if ((s[chId] || 0) >= msgId) return;
+  s[chId] = msgId;
+  localStorage.chatSeen = JSON.stringify(s);
+}
+const fmtIn = (ms) => (ms > Date.now() ? t('hm_in', { t: fmtLeft(ms) }) : t('hm_now'));
+
+function homeTile({ href, art, ico, title, tone = 'idle', big, label, lines = [], side }) {
+  return h('a', { class: `hm-tile hm-${tone}${art ? ` hm-art hm-art-${art}` : ''}`, href },
+    h('div', { class: 'hm-head' }, glyph(ico, 'hm-ico'), h('span', {}, title), h('i', { class: 'hm-go', 'aria-hidden': 'true' }, '›')),
+    h('div', { class: 'hm-body' },
+      h('div', { class: 'hm-main' },
+        big != null ? h('b', { class: 'hm-big' }, String(big)) : null,
+        label ? h('small', { class: 'hm-label' }, label) : null),
+      side || null),
+    lines.filter(Boolean).map((l) => h('p', { class: 'hm-line' }, l)));
+}
+
+async function viewHome() {
+  const get = (url) => api('GET', url).catch(() => null);
+  const seenQ = Object.entries(chatSeen()).map(([c, m]) => `${c}:${m}`).join(',');
+  const [help, warR, bfR, pwR, chat, members, rem, setups] = await Promise.all([
+    get('/api/help'), get('/api/war'), get('/api/bf'), get('/api/pw'), get(`/api/chat/summary?seen=${seenQ}`),
+    loadMembers().catch(() => null), get('/api/reminders'), get('/api/setups')]);
+  if (state.tab !== 'home') return;
+  const me = state.me.id;
+  const todo = [];   // [text, href, tone]
+  const tiles = [];
+
+  // Help calls
+  if (help) {
+    const { requests, max } = help;
+    const others = requests.filter((r) => r.user_id !== me);
+    const canJoin = others.filter((r) => r.helpers.length < max && !r.helpers.some((x) => x.id === me));
+    const going = others.filter((r) => r.helpers.some((x) => x.id === me));
+    const mine = requests.find((r) => r.user_id === me);
+    const soon = [...requests].sort((a, b) => a.expires_at - b.expires_at)[0];
+    if (canJoin.length) todo.push([t('hm_todo_help', { n: canJoin.length }), '#help', 'gold']);
+    tiles.push(homeTile({
+      href: '#help', art: 'hunt', ico: 'alarm', title: t('tab_help'),
+      tone: canJoin.length ? 'gold' : requests.length ? 'cyan' : 'idle',
+      big: requests.length, label: t('vs_open_calls'),
+      side: soon ? ring(soon.created_at, soon.expires_at, fmtShort(soon.expires_at), { size: 48 }) : null,
+      lines: [
+        requests.length && t('hm_free', { n: requests.reduce((n, r) => n + max - r.helpers.length, 0) }),
+        mine && t('hm_my_call', { n: mine.helpers.length, max }),
+        going.length && t('hm_going', { n: going.length }),
+        !requests.length && t('no_calls'),
+      ],
+    }));
+  }
+
+  // Guild war
+  if (warR) {
+    const war = warR.war;
+    if (!war) tiles.push(homeTile({ href: '#events/war', art: 'war', ico: 'sword', title: t('tab_war'), lines: [t('hm_no_war')] }));
+    else {
+      const total = war.enemies.length, down = war.enemies.filter((e) => e.state === 'defeated').length;
+      const plan = war.plan;
+      const mineF = plan?.fighters.find((f) => f.user_id === me);
+      const myAtt = mineF ? plan.attacks.filter((a) => a.roster_id === mineF.id) : [];
+      const planned = myAtt.filter((a) => a.status === 'planned').length;
+      if (planned) todo.push([t('hm_todo_attacks', { n: planned }), '#events/war', 'bad']);
+      tiles.push(homeTile({
+        href: '#events/war', art: 'war', ico: 'sword', title: t('tab_war'), tone: planned ? 'bad' : 'cyan',
+        big: `${down}/${total}`, label: t('hm_enemies_down'),
+        side: total ? meter(down, total, { tone: 'ok', label: t('hm_enemies_down') }) : null,
+        lines: [
+          t('hm_vs', { name: war.opponent }),
+          mineF && t('hm_my_attacks', { done: myAtt.length - planned, n: myAtt.length, max: plan.per_day }),
+          plan?.next_reset && t('hm_reset', { t: fmtLeft(plan.next_reset) }),
+        ],
+      }));
+    }
+  }
+
+  // Hyper Battlefield
+  if (bfR) {
+    const b = bfR.battle;
+    if (!b) tiles.push(homeTile({ href: '#events/field', art: 'battle', ico: 'flag', title: t('hm_t_field'), lines: [t('hm_no_battle')] }));
+    else {
+      const attacked = b.objectives.filter((o) => o.alert_live);
+      const answer = b.rsvp.mine;
+      const n = b.rsvp.yes.length + b.rsvp.no.length + b.rsvp.none.length;
+      if (attacked.length) todo.push([t('hm_todo_attacked', { name: attacked[0].name }), '#events/field', 'bad']);
+      if (!answer) todo.push([t('hm_todo_rsvp'), '#events/field', 'gold']);
+      const post = b.objectives.find((o) => o.id === b.my_post);
+      tiles.push(homeTile({
+        href: '#events/field', art: 'battle', ico: 'flag', title: t('hm_t_field'),
+        tone: attacked.length ? 'bad' : !answer ? 'gold' : 'cyan',
+        big: b.rsvp.yes.length, label: t('hm_in_battle', { n }),
+        side: meter(b.rsvp.yes.length, n || 1, { tone: 'ok' }),
+        lines: [
+          b.title,
+          b.starts_at && fmtIn(b.starts_at),
+          answer ? t(answer === 'yes' ? 'hm_rsvp_yes' : 'hm_rsvp_no') : null,
+          post && t('hm_post', { name: post.name }),
+        ],
+      }));
+    }
+  }
+
+  // Planet War
+  if (pwR) {
+    const e = pwR.event;
+    if (!e) tiles.push(homeTile({ href: '#events/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'), lines: [t('hm_no_pw')] }));
+    else {
+      const open = e.losses.filter((l) => !l.retake_by);
+      const rank = e.scores.findIndex((s) => s.ours) + 1;
+      if (open.length) todo.push([t('hm_todo_retake', { n: open.length }), '#events/planets', 'bad']);
+      if (!e.mine) todo.push([t('hm_todo_occupy'), '#events/planets', 'gold']);
+      tiles.push(homeTile({
+        href: '#events/planets', art: 'planet', ico: 'planet', title: t('hm_t_planets'),
+        tone: open.length ? 'bad' : !e.mine ? 'gold' : 'cyan',
+        big: e.holding.length, label: t('hm_holding'),
+        side: e.mine ? ring(e.mine.started_at, e.mine.ends_at, fmtShort(e.mine.ends_at), { size: 48 }) : planetIcon(1, 42),
+        lines: [
+          e.mine ? t('hm_my_planet', { level: e.mine.level }) : t('hm_no_planet'),
+          rank ? t('hm_rank', { n: rank, total: e.scores.length }) : null,
+          open.length ? t('hm_losses', { n: open.length }) : null,
+        ],
+      }));
+    }
+  }
+
+  // Chat
+  if (chat) {
+    for (const c of chat.channels) if (c.last && !(c.id in chatSeen())) markSeen(c.id, c.last.id);
+    const unread = chat.channels.reduce((s, c) => s + c.unread, 0);
+    const latest = chat.channels.filter((c) => c.last).sort((a, b) => b.last.id - a.last.id)[0];
+    const target = chat.channels.find((c) => c.unread) || latest;
+    tiles.push(homeTile({
+      href: target ? `#chat/${target.slug}` : '#chat', ico: 'chat', title: t('tab_chat'),
+      tone: unread ? 'cyan' : 'idle', big: unread, label: t('hm_unread'),
+      lines: [
+        latest && h('span', { class: 'hm-quote' }, avatar(latest.last.username, { size: 's' }),
+          h('span', {}, h('b', {}, latest.last.username), ` · ${t(`ch_${latest.slug}`)}`, h('br'), latest.last.body || (latest.last.image ? '📷' : ''))),
+        latest && h('small', { class: 'muted' }, fmtDate(latest.last.created_at)),
+        !latest && t('hm_no_msg'),
+      ],
+    }));
+  }
+
+  // Guild
+  if (members) {
+    const active = members.filter((m) => m.status === 'active');
+    const pending = members.filter((m) => m.status === 'pending');
+    const others = active.filter((m) => m.id !== me && isOnline(m.id));
+    const next = rem?.reminders?.[0];
+    if (pending.length && can('recruit')) todo.push([t('hm_todo_pending', { n: pending.length }), '#guild', 'gold']);
+    tiles.push(homeTile({
+      href: '#guild', ico: 'users', title: t('tab_guild'), tone: pending.length && can('recruit') ? 'gold' : 'idle',
+      big: active.length, label: t('hm_members'),
+      side: meter(active.filter((m) => m.has_push).length, active.length || 1, { tone: 'cyan', label: t('hm_push') }),
+      lines: [
+        others.length
+          ? h('span', { class: 'hm-online' }, h('span', { class: 'avatar-row' }, others.slice(0, 6).map((m) => liveAvatar(m.id, m.username, { size: 's' }))), onlineCount())
+          : h('span', { class: 'muted' }, t('hm_online_none')),
+        pending.length && can('recruit') ? t('hm_pending', { n: pending.length }) : null,
+        next ? t('hm_next_reminder', { title: next.title, when: fmtDate(next.fire_at) }) : null,
+      ],
+    }));
+  }
+
+  // Builds
+  if (setups) {
+    const mine = setups.members.find((m) => m.id === me);
+    const n = mine?.setups.length || 0;
+    const best = Math.max(0, ...(mine?.setups || []).map((s) => s.power || 0));
+    tiles.push(homeTile({
+      href: '#builds', ico: 'star', title: t('tab_builds'), tone: n ? 'idle' : 'gold',
+      big: `${n}/${setups.slots}`, label: t('hm_formations'),
+      side: pips(n, setups.slots, 'ok'),
+      lines: [best ? t('hm_best', { p: fmtPower(best) }) : t('hm_no_setup')],
+    }));
+  }
+
+  const order = { bad: 0, gold: 1 };
+  todo.sort((a, b) => (order[a[2]] ?? 2) - (order[b[2]] ?? 2));
+  show(
+    h('header', { class: 'hm-hello' },
+      avatar(state.me.username, { role: state.me.role }),
+      h('div', {}, h('h1', {}, t('hm_hello', { name: state.me.username })), h('small', { class: 'muted' }, state.config.guildName))),
+    h('section', { class: 'hm-todo' },
+      h('h2', {}, titled('bolt', t('hm_for_you'))),
+      todo.length
+        ? h('ul', {}, todo.map(([text, href, tone]) => h('li', {}, h('a', { href, class: `hm-todo-${tone}` }, glyph(tone === 'bad' ? 'alarm' : 'bolt'), h('span', {}, text), h('i', { 'aria-hidden': 'true' }, '›')))))
+        : h('p', { class: 'muted' }, glyph('check', 'hm-ok'), t('hm_all_clear'))),
+    h('div', { class: 'hm-grid' }, tiles),
+  );
 }
 
 // ---------- help ----------
@@ -313,13 +644,13 @@ async function loadMembers() {
   state.members = (await api('GET', '/api/members')).members;
   return state.members;
 }
-async function viewWar() {
+async function viewWar(nav) {
   const [{ war }] = await Promise.all([api('GET', '/api/war'), loadMembers()]);
-  if (state.tab !== 'war') return;
+  if (state.tab !== 'events' || state.eventsView !== 'war') return;
   if (!war) {
-    return show(
-      h('p', { class: 'empty' }, t('no_war'), isOfficer() ? ' ' + t('no_war_officer') : ''),
-      isOfficer() && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
+    return show(nav,
+      h('p', { class: 'empty' }, t('no_war'), can('war') ? ' ' + t('no_war_officer') : ''),
+      can('war') && h('form', { class: 'card', onsubmit: act((e) => api('POST', '/api/war', { opponent: new FormData(e.target).get('opponent') })) },
         field(t('opponent'), h('input', { name: 'opponent', required: true, maxLength: 60 })),
         h('button', { class: 'btn primary wide', type: 'submit' }, t('start_war'))),
     );
@@ -374,10 +705,10 @@ async function viewWar() {
       e.state === 'alive' && h('button', { class: 'btn danger', onclick: patch(e.id, { state: 'defeated' }) }, t('mark_defeated')),
       e.state === 'defeated' && h('button', { class: 'btn', onclick: patch(e.id, { state: 'alive', item: 'unknown' }) }, t('mark_alive')),
       h('span', { class: 'grow' }),
-      isOfficer() && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
+      can('war') && h('button', { class: 'btn quiet', onclick: () => openEnemySheet(e) }, t('edit'))),
   );
 
-  show(
+  show(nav,
     h('header', { class: 'war-head' },
       h('p', { class: 'muted' }, t('round_n', { n: war.round })),
       h('h1', {}, t('versus', { name: war.opponent })),
@@ -392,7 +723,7 @@ async function viewWar() {
     h('section', { class: 'brief' },
       h('h2', {}, titled('flag', t('brief'))),
       h('p', { class: war.brief ? 'brief-text' : 'muted' }, war.brief || t('brief_empty')),
-      isOfficer() && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
+      can('war') && h('button', { class: 'link', onclick: () => openBriefSheet(war) }, t('edit_brief'))),
     todo.length ? h('section', { class: 'todo' }, h('h2', {}, titled('target', t('my_targets'))), todo.map(([e, text, label, body, ready, attackId]) =>
       h('div', { class: `todo-item${ready ? ' ready' : ''}` }, h('span', { class: 'grow' }, text, h('small', {}, ' ' + fmtPower(e.power))),
         h('button', { class: 'btn', onclick: attackId ? act(() => api('PATCH', `/api/attacks/${attackId}`, { status: 'done' })) : patch(e.id, body) }, t(label))))) : null,
@@ -400,7 +731,7 @@ async function viewWar() {
     war.enemies.length ? h('details', { class: 'enemy-details' },
       h('summary', {}, titled('sword', t('enemies')), ' ', h('span', { class: 'muted' }, t('enemies_left', { n: up.length, total: war.enemies.length }))),
       [...war.enemies].sort(byPos).map(row)) : null,
-    isOfficer() && h('div', { class: 'officer-tools' },
+    can('war') && h('div', { class: 'officer-tools' },
       h('button', { class: 'btn wide', onclick: () => openAddEnemies(war) }, t('add_enemies')),
       h('button', { class: 'btn wide', onclick: act(async () => { if (confirm(t('reset_confirm'))) await api('POST', `/api/war/${war.id}/reset`); }) }, t('reset_board')),
       h('button', { class: 'btn quiet wide', onclick: act(async () => { if (confirm(t('end_confirm'))) await api('POST', `/api/war/${war.id}/end`); }) }, t('end_war'))),
@@ -422,7 +753,7 @@ const foeLabel = (e, i) => e.name || `#${i + 1} ${e.power ? fmtPower(e.power) : 
 
 function warBoard(war) {
   const { plan } = war;
-  const officer = isOfficer();
+  const officer = can('war');
   const me = state.me.id;
   const mine = plan.fighters.find((f) => f.user_id === me);
   const enemies = [...war.enemies].sort(byPos);
@@ -715,25 +1046,24 @@ function nextSaturday() {
   d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || (d < new Date() ? 7 : 0)));
   return d.getTime();
 }
-async function viewBattle() {
-  state.battleView ||= 'field';
-  const nav = subtabs([['field', t('bf_sub_field')], ['planets', t('pw_title')]], state.battleView, (v) => {
-    state.battleView = v; history.replaceState(null, '', v === 'planets' ? '#battle/planets' : '#battle'); renderTab();
+// ---------- events: guild war, hyper battlefield, planet war ----------
+async function viewEvents() {
+  const nav = subtabs(EVENT_VIEWS.map((v) => [v, t(`ev_sub_${v}`)]), state.eventsView, (v) => {
+    state.eventsView = v; history.replaceState(null, '', `#events/${v}`); renderTab();
   });
-  return state.battleView === 'planets' ? viewPlanets(nav) : viewField(nav);
+  return ({ war: viewWar, field: viewField, planets: viewPlanets })[state.eventsView](nav);
 }
 async function viewField(nav) {
-  const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), isOfficer() ? loadMembers() : null]);
-  if (state.tab !== 'battle') return;
-  if (state.battleView !== 'field') return;
+  const [{ battle: b }] = await Promise.all([api('GET', '/api/bf'), can('battle') ? loadMembers() : null]);
+  if (state.tab !== 'events' || state.eventsView !== 'field') return;
   if (!b) {
     return show(nav,
-      h('p', { class: 'empty' }, t('bf_none'), isOfficer() ? ' ' + t('bf_none_officer') : ''),
-      isOfficer() && openBattleForm(),
+      h('p', { class: 'empty' }, t('bf_none'), can('battle') ? ' ' + t('bf_none_officer') : ''),
+      can('battle') && openBattleForm(),
     );
   }
   const me = state.me.id;
-  const officer = isOfficer();
+  const officer = can('battle');
   const post = (o, uid) => act(() => api('POST', `/api/objectives/${o.id}/post`, uid ? { user_id: uid } : {}));
   const unpost = (uid) => act(() => api('POST', `/api/bf/${b.id}/unpost`, uid ? { user_id: uid } : {}));
   const patch = (o, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('PATCH', `/api/objectives/${o.id}`, body); });
@@ -883,9 +1213,9 @@ const levelChips = (selected) => chips('level', [1, 2, 3, 4, 5].map((n) => [n, t
 const enemyLabel = (o) => [o.enemy_name, o.enemy_guild && `[${o.enemy_guild}]`].filter(Boolean).join(' ') || t('pw_unknown_enemy');
 
 async function viewPlanets(nav) {
-  const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), isOfficer() ? loadMembers() : null]);
-  if (state.tab !== 'battle' || state.battleView !== 'planets') return;
-  const officer = isOfficer();
+  const [{ event: e }] = await Promise.all([api('GET', '/api/pw'), can('battle') ? loadMembers() : null]);
+  if (state.tab !== 'events' || state.eventsView !== 'planets') return;
+  const officer = can('battle');
   if (!e) {
     return show(nav,
       h('p', { class: 'empty' }, t('pw_none'), officer ? ' ' + t('pw_none_officer') : ''),
@@ -1353,7 +1683,7 @@ function renderPins(pins) {
     h('summary', {}, glyph('pin'), t('pinned_n', { n: pins.length }), h('span', { class: 'pin-first' }, pins[0].body ? Array.from(pins[0].body).slice(0, 80).join('') : '📷')),
     ...pins.map((p) => h('div', { class: 'pin' },
       h('div', { class: 'pin-head' }, h('b', { class: `role-${p.role}` }, p.username), h('time', {}, fmtDate(p.created_at)),
-        isOfficer() && h('button', { class: 'link', onclick: act(async () => renderPins((await api('POST', `/api/messages/${p.id}/pin`, { pinned: false })).pins)) }, t('unpin'))),
+        can('chat') && h('button', { class: 'link', onclick: act(async () => renderPins((await api('POST', `/api/messages/${p.id}/pin`, { pinned: false })).pins)) }, t('unpin'))),
       p.body && richText(p.body, 'pin-body'),
       p.image && h('img', { class: 'msg-img', src: `/uploads/${p.image}`, alt: '', loading: 'lazy' }))));
   $pins.open = open;
@@ -1367,7 +1697,7 @@ function rulesCard({ rules, updated_at }) {
     h('summary', {}, glyph('flag'), t('chat_rules')), body,
     h('div', { class: 'row' },
       !seen && h('button', { class: 'btn primary', onclick: () => { localStorage.chatRulesSeen = String(updated_at || 1); card.open = false; card.querySelector('.btn.primary')?.remove(); } }, t('rules_read')),
-      isOfficer() && h('button', { class: 'btn quiet', onclick: () => {
+      can('chat') && h('button', { class: 'btn quiet', onclick: () => {
         const ta = h('textarea', { rows: 8, maxLength: 3000, value: text });
         body.replaceChildren(ta, h('div', { class: 'row' },
           h('button', { class: 'btn primary', onclick: act(async () => { const r = await api('PUT', '/api/chat-rules', { rules: ta.value }); localStorage.chatRulesSeen = String(r.updated_at); renderTab(); }) }, t('save')),
@@ -1394,6 +1724,7 @@ async function viewChat() {
     api('GET', `/api/channels/${ch.id}/messages`), api('GET', '/api/chat-rules'), state.members.length ? null : loadMembers()]);
   if (state.tab !== 'chat') return;
   oldestId = messages[0]?.id;
+  markSeen(ch.id, messages.at(-1)?.id);
   $messages = h('div', { class: 'messages' });
   $pins = h('details', { class: 'pins', hidden: true });
   const draftKey = `draft:${ch.slug}`;
@@ -1431,7 +1762,7 @@ async function viewChat() {
     const m = /(^|\s)@([\p{L}\p{N}_.-]*)$/u.exec(input.value.slice(0, input.selectionStart));
     if (!m) { sugg.hidden = true; return; }
     const q = fold(m[2]);
-    const names = [...(isOfficer() ? ['all'] : []), 'officers', ...state.members.filter((u) => u.status === 'active' && u.id !== state.me.id).map((u) => u.username)]
+    const names = [...(can('chat') ? ['all'] : []), 'officers', ...state.members.filter((u) => u.status === 'active' && u.id !== state.me.id).map((u) => u.username)]
       .filter((n) => fold(n).startsWith(q)).slice(0, 6);
     sugg.hidden = !names.length;
     sugg.replaceChildren(...names.map((n) => h('button', { type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => {
@@ -1502,7 +1833,7 @@ function messageEl(m, prev) {
     h('button', { type: 'button', onclick: act(async () => { quick.hidden = true; el.setReactions((await api('POST', `/api/messages/${m.id}/react`, { emoji: e })).reactions); }) }, e)));
   const el = h('div', { class: `msg${mine ? ' mine' : ''}${grouped ? ' grouped' : ''}${m.pinned_at ? ' pinned' : ''}${!mine && mentionsMe(m.body) ? ' for-me' : ''}`, 'data-msg': m.id },
     prev && !sameDay(prev.created_at, m.created_at) || !prev ? h('div', { class: 'day' }, new Date(m.created_at).toLocaleDateString(uiLang, { weekday: 'long', day: 'numeric', month: 'long' })) : null,
-    !grouped && avatar(m.username, { role: m.role, size: 'm' }),
+    !grouped && liveAvatar(m.user_id, m.username, { role: m.role, size: 'm' }),
     !grouped && h('div', { class: 'msg-head' }, h('b', { class: `role-${m.role}` }, m.username), h('time', {}, fmtTime(m.created_at))),
     m.body && msgBody(m.body),
     m.image && h('a', { href: `/uploads/${m.image}`, target: '_blank', rel: 'noopener' }, h('img', { class: 'msg-img', src: `/uploads/${m.image}`, alt: '', loading: 'lazy' })),
@@ -1515,11 +1846,11 @@ function messageEl(m, prev) {
         const r = await api('POST', `/api/messages/${m.id}/translate`);
         tr.textContent = r.text; tr.hidden = false; e.target.textContent = t('hide_translation');
       }) }, t('translate')),
-      isOfficer() && h('button', { class: 'link pin-btn', onclick: act(async () => {
+      can('chat') && h('button', { class: 'link pin-btn', onclick: act(async () => {
         const pinned = el.classList.contains('pinned');
         renderPins((await api('POST', `/api/messages/${m.id}/pin`, { pinned: !pinned })).pins);
       }) }, t(m.pinned_at ? 'unpin' : 'pin')),
-      (mine || isOfficer()) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t(mine ? 'delete_message' : 'remove_message', { name: m.username }))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
+      (mine || can('chat')) && h('button', { class: 'link', onclick: act(async () => { if (confirm(t(mine ? 'delete_message' : 'remove_message', { name: m.username }))) await api('DELETE', `/api/messages/${m.id}`); }) }, t('delete'))),
   );
   // Reactions grouped by emoji, mine highlighted, names on hover.
   el.setReactions = (list) => {
@@ -1544,50 +1875,86 @@ function onMessage(m) {
   $messages.querySelector('.empty')?.remove();
   $messages.append(messageEl(m, lastShown));
   lastShown = m;
+  markSeen(ch.id, m.id);
   if (nearBottom || m.user_id === state.me.id) $messages.scrollTop = $messages.scrollHeight;
 }
 
 // ---------- guild ----------
 async function viewGuild() {
+  state.guildView ||= 'main';
+  const nav = subtabs([['main', t('sub_guild')], ['roles', t('sub_roles')]], state.guildView, (v) => {
+    state.guildView = v; history.replaceState(null, '', v === 'roles' ? '#guild/roles' : '#guild'); renderTab();
+  });
+  return state.guildView === 'roles' ? viewRoles(nav) : viewGuildMain(nav);
+}
+
+async function viewGuildMain(nav) {
   const officer = isOfficer();
+  const recruiter = can('recruit');
   const [members, { roster }, rem, inv, log] = await Promise.all([
     loadMembers(), api('GET', '/api/roster'), api('GET', '/api/reminders'),
-    officer ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
+    recruiter ? api('GET', '/api/invites') : { invites: [] }, officer ? api('GET', '/api/audit') : { entries: [] },
   ]);
-  if (state.tab !== 'guild') return;
+  if (state.tab !== 'guild' || state.guildView !== 'main') return;
   const pending = members.filter((m) => m.status === 'pending');
   const actives = members.filter((m) => m.status === 'active');
   const post = (url, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('POST', url, body); });
+  // Removing an officer stays with the leader, whatever the powers say.
+  const canDrop = (role) => role !== 'leader' && (role === 'member' ? can('departures') : state.me.role === 'leader');
 
+  // Someone took a member's account with their code, or they forgot their password: a new 24-hour code.
+  const canReset = (m) => can('recruit') && (m.id === state.me.id || m.role === 'member' || (m.role === 'officer' && state.me.role === 'leader'));
+  const resetAccess = (m) => act(async () => {
+    if (!confirm(t('reset_confirm', { name: m.username }))) return;
+    openRecruitSheet(await api('POST', `/api/members/${m.id}/reset-access`));
+    renderTab();
+  });
   const memberRow = (m) => {
-    const canRemove = m.id !== state.me.id && m.role !== 'leader' && (m.role === 'member' ? officer : state.me.role === 'leader');
-    const lead = state.me.role === 'leader' && m.id !== state.me.id;
+    const canRemove = m.id !== state.me.id && canDrop(m.role);
     return h('details', { class: 'member' },
       h('summary', {},
-        avatar(m.username, { role: m.role }),
-        h('span', { class: `grow role-${m.role}` }, m.username),
+        liveAvatar(m.id, m.username, { role: m.role }),
+        h('span', { class: `grow role-${m.role}` }, m.username, presenceLabel(m.id)),
         officer && !m.has_push && h('span', { class: 'tag warn' }, t('no_push')),
         h('span', { class: 'muted' }, t(`role_${m.role}`))),
-      (canRemove || lead) ? h('div', { class: 'row wrap' },
-        lead && m.role === 'member' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'officer' }) }, t('make_officer')),
-        lead && m.role === 'officer' && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'member' }) }, t('make_member')),
-        lead && h('button', { class: 'btn', onclick: post(`/api/members/${m.id}/role`, { role: 'leader' }, t('leader_confirm', { name: m.username })) }, t('make_leader')),
+      canRemove || canReset(m) ? h('div', { class: 'row wrap' },
+        canReset(m) && h('button', { class: 'btn', onclick: resetAccess(m) }, t('reset_access')),
         canRemove && h('button', { class: 'btn danger', onclick: post(`/api/members/${m.id}/remove`, null, t('remove_confirm', { name: m.username })) }, t('remove'))) : null);
   };
 
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
   const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
-  const rosterRow = (r) => h(officer ? 'button' : 'div', { class: 'row roster-row', type: officer ? 'button' : null, onclick: officer ? () => openRosterSheet(r) : null },
-    avatar(r.name, { role: r.game_role }),
+  const editRow = can('roster') || can('departures');
+  // One tap gives a player on the in-game list their code: a first code, or a new one if they already have an account.
+  const codeFor = (r) => {
+    if (!can('recruit')) return false;
+    if (!r.account) return true;
+    const m = members.find((x) => x.id === r.account.id);
+    return !!m && m.status === 'active' && canReset(m);
+  };
+  const rosterCode = (r) => act(async () => {
+    if (r.account && !confirm(t('reset_confirm', { name: r.account.username }))) return;
+    openRecruitSheet(await api('POST', `/api/roster/${r.id}/code`));
+    renderTab();
+  });
+  const rosterRow = (r) => codeFor(r)
+    ? h('div', { class: 'row' }, h('div', { class: 'grow' }, rosterLine(r)),
+      h('button', { class: 'btn', type: 'button', onclick: rosterCode(r) }, t('code_btn')))
+    : rosterLine(r);
+  const rosterLine = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member'), members, roster) : null },
+    liveAvatar(r.account?.status === 'active' && r.account.id, r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
     h('span', { class: 'power' }, fmtPower(r.power)),
     r.account?.status === 'active' ? h('span', { class: 'tag' }, t('in_app'))
       : r.account ? h('span', { class: 'tag warn' }, t('waiting_short')) : h('span', { class: 'tag muted' }, t('not_in_app')));
 
+  const named = inv.invites.filter((i) => i.name);
+  const generic = inv.invites.filter((i) => !i.name);
   const inApp = roster.filter((r) => r.account?.status === 'active').length;
   const totalPower = roster.reduce((n, r) => n + (r.power || 0), 0);
   show(
+    nav,
     h('h1', {}, state.config.guildName),
     roster.length ? h('div', { class: 'stats' },
       stat(`${roster.length}/20`, t('vs_in_guild'), 'users', 'cyan'),
@@ -1596,7 +1963,15 @@ async function viewGuild() {
     roster.length ? h('div', { class: 'card gauge-card' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('vs_app_coverage')), h('b', {}, `${Math.round((inApp / roster.length) * 100)}%`)),
       meter(inApp, roster.length, { tone: 'ok' })) : null,
-    pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
+
+    recruiter && h('section', {},
+      h('button', { class: 'btn primary wide', onclick: () => openRecruitSheet() }, t('recruit')),
+      named.length ? h('div', { class: 'card list' }, named.map((i) => h('div', { class: 'row' },
+        h('span', { class: 'grow' }, h('b', { class: 'code' }, i.code), ' ', h('span', { class: 'muted' }, t(i.reset ? 'reset_for' : 'invite_for', { name: i.name })), ' ', h('small', { class: 'muted' }, t('expires_in', { t: fmtLeft(i.expires_at) }))),
+        h('button', { class: 'btn', onclick: () => openRecruitSheet(i) }, t('show_message')),
+        h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke'))))) : null),
+
+    recruiter && pending.length ? h('section', { class: 'card attention' }, h('h2', {}, t('waiting')), pending.map((m) =>
       h('div', { class: 'row' }, h('span', { class: 'grow' }, m.username, ' ',
           inRoster.has(m.id) ? h('span', { class: 'tag' }, t('in_roster')) : h('span', { class: 'tag warn' }, t('not_in_roster'))),
         h('button', { class: 'btn quiet', onclick: post(`/api/members/${m.id}/remove`) }, t('reject')),
@@ -1604,25 +1979,25 @@ async function viewGuild() {
 
     h('section', {}, h('h2', {}, titled('users', t('roster_title', { n: roster.length }))),
       h('div', { class: 'card list' }, roster.length ? roster.map(rosterRow) : h('p', { class: 'muted' }, t('roster_empty'))),
-      officer && h('button', { class: 'btn wide', onclick: () => openRosterSheet() }, t('roster_add'))),
+      can('roster') && h('button', { class: 'btn wide', onclick: () => openRosterSheet(null, false, members, roster) }, t('roster_add'))),
 
-    h('section', {}, h('h2', {}, `${t('members')} (${actives.length})`), h('div', { class: 'card list' }, actives.map(memberRow))),
+    h('section', {}, h('h2', {}, `${t('members')} (${actives.length}) · `, onlineCount()),
+      h('div', { class: 'card list' }, [...actives].sort((a, b) => isOnline(b.id) - isOnline(a.id)).map(memberRow))),
+    officer && guildLanguages(actives),
 
-    officer && h('section', {}, h('h2', {}, t('invites')),
-      h('div', { class: 'card list' },
-        inv.invites.length ? inv.invites.map((i) => h('div', { class: 'row' },
-          h('code', { class: 'grow' }, i.code),
-          h('span', { class: 'muted' }, t('invite_uses', { n: i.uses, max: i.max_uses })),
-          h('button', { class: 'btn', onclick: () => copyInvite(i.code) }, t('copy_link')),
-          h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke')))) : h('p', { class: 'muted' }, t('no_invites'))),
-      h('button', { class: 'btn wide', onclick: openInviteSheet }, t('new_invite'))),
+    recruiter && generic.length ? h('details', { class: 'history' }, h('summary', {}, t('recruit_others')),
+      h('div', { class: 'card list' }, generic.map((i) => h('div', { class: 'row' },
+        h('code', { class: 'grow' }, i.code),
+        h('span', { class: 'muted' }, t('invite_uses', { n: i.uses, max: i.max_uses })),
+        h('button', { class: 'btn', onclick: () => copyInvite(i.code) }, t('copy_link')),
+        h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/invites/${i.id}`).then(renderTab)) }, t('revoke')))))) : null,
 
     h('section', {}, h('h2', {}, t('reminders')),
       h('div', { class: 'card list' },
         rem.reminders.length ? rem.reminders.map((r) => h('div', { class: 'row' },
           h('div', { class: 'grow' }, h('b', {}, r.title), h('p', { class: 'muted' }, [fmtDate(r.fire_at), r.repeat !== 'none' && t(`repeat_${r.repeat}`).toLowerCase(), r.body].filter(Boolean).join(', '))),
-          officer && h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/reminders/${r.id}`)) }, t('delete')))) : h('p', { class: 'muted' }, t('no_reminders'))),
-      officer && h('button', { class: 'btn wide', onclick: openReminderSheet }, t('new_reminder'))),
+          can('reminders') && h('button', { class: 'btn quiet', onclick: act(() => api('DELETE', `/api/reminders/${r.id}`)) }, t('delete')))) : h('p', { class: 'muted' }, t('no_reminders'))),
+      can('reminders') && h('button', { class: 'btn wide', onclick: openReminderSheet }, t('new_reminder'))),
 
     settingsSection(),
 
@@ -1630,19 +2005,118 @@ async function viewGuild() {
       log.entries.map((a) => h('p', {}, h('time', { class: 'muted' }, fmtDate(a.created_at) + ' '), t(`a_${a.action}`, a)))),
   );
 }
+
+// Which languages the members read, so the officer knows which ones chat translation needs
+// (LibreTranslate on the NAS downloads them one by one: TRANSLATE_LANGS in the .env).
+function guildLanguages(actives) {
+  const counts = {};
+  for (const m of actives) counts[m.lang || 'en'] = (counts[m.lang || 'en'] || 0) + 1;
+  const langs = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const codes = [...new Set(['en', ...langs.map(([c]) => c)])].join(',');
+  return h('section', {}, h('h2', {}, t('guild_langs')),
+    h('div', { class: 'card list' },
+      langs.map(([c, n]) => h('div', { class: 'row' }, h('span', { class: 'grow' }, LANGS[c] || c), h('b', {}, String(n)))),
+      h('p', { class: 'muted' }, t('guild_langs_hint')), h('code', {}, `TRANSLATE_LANGS=${codes}`)));
+}
+
+// Roles & powers: who is who, and what officers and members may do. Only the leader changes it.
+async function viewRoles(nav) {
+  const [members, { powers, table }] = await Promise.all([loadMembers(), api('GET', '/api/powers')]);
+  if (state.tab !== 'guild' || state.guildView !== 'roles') return;
+  const lead = state.me.role === 'leader';
+  const actives = members.filter((m) => m.status === 'active');
+  const post = (url, body, ask) => act(async () => { if (!ask || confirm(ask)) await api('POST', url, body); });
+  const roleRow = (m) => {
+    const mine = m.id === state.me.id;
+    return h('div', { class: 'row wrap role-row' },
+      avatar(m.username, { role: m.role }),
+      h('span', { class: `grow role-${m.role}` }, m.username),
+      lead && !mine && m.role !== 'leader'
+        ? h('div', { class: 'seg' }, ['officer', 'member'].map((r) => h('button', {
+          type: 'button', class: m.role === r ? 'on' : null, 'aria-pressed': String(m.role === r),
+          onclick: m.role === r ? null : post(`/api/members/${m.id}/role`, { role: r }),
+        }, t(`role_${r}`))),
+        h('button', { type: 'button', class: 'quiet', title: t('make_leader'), 'aria-label': t('make_leader'), onclick: post(`/api/members/${m.id}/role`, { role: 'leader' }, t('leader_confirm', { name: m.username })) }, '👑'))
+        : h('span', { class: 'tag' }, t(`role_${m.role}`)));
+  };
+  const box = (role, p) => h('input', {
+    type: 'checkbox', checked: table[role][p], disabled: !lead, 'aria-label': `${t(`role_${role}`)}: ${t(`p_${p}`)}`,
+    onchange: act(async (e) => {
+      await api('PUT', '/api/powers', { table: { [role]: { [p]: e.target.checked } } });
+      toast(t('powers_saved'));
+    }),
+  });
+  show(
+    nav,
+    h('h1', {}, t('sub_roles')),
+    h('section', {}, h('h2', {}, t('roles_who')), h('div', { class: 'card list' }, actives.map(roleRow))),
+    h('section', {}, h('h2', {}, t('roles_powers')),
+      h('p', { class: 'muted' }, lead ? t('roles_intro') : t('roles_readonly')),
+      h('div', { class: 'card' }, h('table', { class: 'powers' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), ['leader', 'officer', 'member'].map((r) => h('th', {}, t(`role_${r}`))))),
+        h('tbody', {}, powers.map((p) => h('tr', {},
+          h('th', { scope: 'row' }, h('b', {}, t(`p_${p}`)), h('small', { class: 'muted' }, t(`p_${p}_d`))),
+          h('td', {}, h('input', { type: 'checkbox', checked: true, disabled: true, 'aria-label': `${t('role_leader')}: ${t(`p_${p}`)}` })),
+          h('td', {}, box('officer', p)),
+          h('td', {}, box('member', p))))))),
+      h('p', { class: 'muted' }, t('roles_note'))),
+  );
+}
+
 async function copyInvite(code) {
   const link = `${location.origin}/?invite=${code}`;
   try { await navigator.clipboard.writeText(link); toast(t('copied')); } catch { prompt(t('copy_link'), link); }
 }
-function openInviteSheet() {
-  sheet(t('new_invite'), (close) => h('form', { onsubmit: act(async (e) => {
-    const f = new FormData(e.target);
-    const { code } = await api('POST', '/api/invites', { hours: Number(f.get('hours')), max_uses: Number(f.get('uses')) });
-    close(); await copyInvite(code); renderTab();
-  }) },
-    h('div', { class: 'field' }, h('span', {}, t('valid_for')), chips('hours', [[24, t('hours', { n: 24 })], [48, t('hours', { n: 48 })], [168, t('days', { n: 7 })]], 48)),
-    h('div', { class: 'field' }, h('span', {}, t('uses')), chips('uses', [1, 3, 5, 10].map((n) => [n, String(n)]), 1)),
-    h('button', { class: 'btn primary wide', type: 'submit' }, t('new_invite'))));
+const copyText = async (text) => {
+  try { await navigator.clipboard.writeText(text); toast(t('message_copied')); } catch { prompt(t('copy_message'), text); }
+};
+
+// Recruit: the officer types the player's in-game name and gets a 6-digit code plus a message
+// to paste in the game chat, where links cannot be clicked. Pass an open invite to show its message again.
+function openRecruitSheet(existing) {
+  const addr = state.config.address || location.host;
+  const spaced = addr.replace(/\./g, ' . ');
+  const lang = localStorage.recruitLang || uiLang;
+  const langPick = h('select', { name: 'lang' }, Object.keys(BRIEFS).map((c) => h('option', { value: c, selected: c === lang }, LANGS[c] || c)));
+  const showCode = (close, inv) => {
+    const hours = Math.max(1, Math.round((inv.expires_at - Date.now()) / 3600e3));
+    const box = h('div');
+    const fill = () => {
+      const l = langPick.value; localStorage.recruitLang = l;
+      const vars = { name: inv.name, guild: state.config.appShort || 'WFG', code: inv.code, h: hours };
+      const msg = brief(l, { ...vars, addr }), alt = brief(l, { ...vars, addr: spaced });
+      const len = [...msg].length;
+      box.replaceChildren(
+        h('p', { class: 'big-code' }, inv.code),
+        h('p', {}, t('recruit_paste', { name: inv.name })),
+        h('p', { class: 'brief' }, msg),
+        // The game chat cuts messages at about 125 characters.
+        len > 125 ? h('p', { class: 'tag warn' }, t('brief_too_long', { n: len })) : '',
+        h('button', { class: 'btn primary wide', type: 'button', onclick: () => copyText(msg) }, t('copy_message')),
+        h('p', { class: 'muted' }, t('recruit_spelled')),
+        h('p', { class: 'brief' }, alt),
+        h('button', { class: 'btn wide', type: 'button', onclick: () => copyText(alt) }, t('copy_message')),
+        h('p', { class: 'muted' }, t(inv.reset ? 'reset_steps' : 'recruit_steps')),
+        h('p', { class: 'muted' }, t('recruit_public')));
+    };
+    langPick.onchange = fill;
+    fill();
+    return [field(t('recruit_lang'), langPick), box, h('button', { class: 'btn quiet wide', type: 'button', onclick: close }, t('close_call'))];
+  };
+  if (existing) return sheet(t(existing.reset ? 'reset_ready' : 'recruit_ready', { name: existing.name }), (close) => showCode(close, existing));
+  sheet(t('recruit'), (close) => {
+    const wrap = h('div');
+    const form = h('form', { onsubmit: act(async (e) => {
+      const name = new FormData(e.target).get('name');
+      const inv = await api('POST', '/api/invites', { name });
+      wrap.replaceChildren(...showCode(close, inv));
+      renderTab();
+    }) },
+      field(t('recruit_name'), h('input', { name: 'name', required: true, maxLength: 32, autocomplete: 'off' }), t('recruit_name_hint')),
+      h('button', { class: 'btn primary wide', type: 'submit' }, t('recruit_make')));
+    wrap.append(form);
+    return wrap;
+  });
 }
 // Accepts 54248277, 54 248 277, 54.2M or 54,2M.
 const parsePower = (v) => {
@@ -1652,19 +2126,33 @@ const parsePower = (v) => {
   const num = unit === 1 ? Number(m[1].replace(/[\s.,]/g, '')) : Number(m[1].replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(num) ? Math.round(num * unit) : 0;
 };
-function openRosterSheet(r) {
+function openRosterSheet(r, canLeave = false, members = [], roster = []) {
+  const edit = can('roster');
+  // Accounts already tied by hand to another line are left out of the list.
+  const taken = new Set(roster.filter((x) => x.linked && x.id !== r?.id).map((x) => x.user_id));
+  const accounts = members.filter((m) => !taken.has(m.id)).sort((a, b) => a.username.localeCompare(b.username));
   sheet(r ? r.name : t('roster_add'), (close) => h('form', { onsubmit: act(async (e) => {
     const f = new FormData(e.target);
     const body = { name: f.get('name'), game_role: f.get('game_role'), level: Number(f.get('level')) || 0, power: parsePower(f.get('power')) };
+    if (f.has('user_id')) body.user_id = f.get('user_id') ? Number(f.get('user_id')) : null;
     await api(r ? 'PATCH' : 'POST', r ? `/api/roster/${r.id}` : '/api/roster', body);
     close(); renderTab();
   }) },
-    field(t('username'), h('input', { name: 'name', required: true, maxLength: 32, value: r?.name || '' })),
-    h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
-    field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
-    field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
-    h('button', { class: 'btn primary wide', type: 'submit' }, t('save')),
-    r && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+    edit && [
+      field(t('username'), h('input', { name: 'name', required: true, maxLength: 32, value: r?.name || '' })),
+      h('div', { class: 'field' }, h('span', {}, t('game_role')), chips('game_role', ['leader', 'officer', 'member'].map((v) => [v, t(`role_${v}`)]), r?.game_role || 'member')),
+      field(t('level'), h('input', { name: 'level', type: 'number', min: 0, max: 999, inputMode: 'numeric', value: r?.level || '' })),
+      field(t('power'), h('input', { name: 'power', value: r?.power || '', placeholder: '54248277', inputMode: 'decimal' })),
+      field(t('roster_account'), h('select', { name: 'user_id' },
+        h('option', { value: '', selected: !r?.linked }, t('roster_account_auto')),
+        accounts.map((m) => h('option', { value: m.id, selected: !!r?.linked && r.user_id === m.id }, m.username))), t('roster_account_hint')),
+      h('button', { class: 'btn primary wide', type: 'submit' }, t('save'))],
+    // Someone left the guild in the game: off the roster and out of the app in one tap.
+    r && canLeave && can('departures') && h('button', { class: 'btn danger wide', type: 'button', onclick: act(async () => {
+      if (!confirm(t('left_confirm', { name: r.name }))) return;
+      await api('POST', `/api/roster/${r.id}/left`); close(); renderTab();
+    }) }, t('left_guild')),
+    r && edit && h('button', { class: 'btn quiet wide', type: 'button', onclick: act(async () => {
       if (!confirm(t('roster_remove_confirm', { name: r.name }))) return;
       await api('DELETE', `/api/roster/${r.id}`); close(); renderTab();
     }) }, t('roster_remove'))));
@@ -1720,7 +2208,7 @@ function settingsSection() {
   const me = state.me;
   const save = (body) => act(async () => { state.me = (await api('PATCH', '/api/me', body)).user; setLang(state.me.lang); if (body.lang) renderShell(); });
   const toggle = (label, checked, onchange) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked, onchange }), h('span', {}, label));
-  const cats = ['help', 'war', 'reminders', 'mentions', 'chat', ...(isOfficer() ? ['admin'] : [])];
+  const cats = ['help', 'war', 'reminders', 'mentions', 'chat', 'updates', ...(isOfficer() ? ['admin'] : [])];
   const on = (k) => (k === 'chat' ? me.notify.chat === true : me.notify[k] !== false);
   const blocked = pushSupported() && Notification.permission === 'denied';
   return h('section', {}, h('h2', {}, t('settings')),
@@ -1743,6 +2231,9 @@ function settingsSection() {
       state.translate
         ? toggle(t('auto_translate'), me.auto_translate, (e) => save({ auto_translate: e.target.checked })())
         : h('p', { class: 'muted' }, t('translate_off'))),
+    h('div', { class: 'card row' },
+      h('span', { class: 'grow' }, t('wn_title'), h('small', { class: 'muted' }, t('app_version', { v: VERSION }))),
+      h('button', { class: 'btn', onclick: () => openWhatsNew(CHANGES) }, t('wn_open'))),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: openPasswordSheet }, t('change_password')),
       h('button', { class: 'btn', onclick: signOut }, t('sign_out')),

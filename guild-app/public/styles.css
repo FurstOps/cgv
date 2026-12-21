@@ -303,3 +303,24 @@ button.roster-row { cursor: pointer; }
 .pw-loss p { margin: 0 0 .5rem; }
 .pw-loss small { color: var(--haze); }
 .pw-retaker { color: var(--signal); font-weight: 600; }
+
+/* Recruiting: a code typed by hand, and the message pasted in the game chat */
+.code-input { font: 700 1.8rem var(--display); letter-spacing: .3em; text-align: center; }
+.auth .welcome { font-size: 1.15rem; }
+.big-code { font: 700 2.4rem var(--display); letter-spacing: .25em; text-align: center; color: var(--signal); margin: .2rem 0; }
+.brief { background: var(--hangar); border: 1px solid var(--rivet); border-radius: 6px; padding: .6rem .75rem; user-select: all; }
+b.code { font-family: var(--display); letter-spacing: .12em; color: var(--signal); }
+
+/* Roles & powers */
+.role-row { gap: .5rem; }
+.seg { display: inline-flex; border: 1px solid var(--rivet); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; color: var(--haze); padding: 0 .7rem; min-height: 40px; font-weight: 600; cursor: pointer; }
+.seg button.on { background: var(--signal); color: var(--hangar); }
+.seg button.quiet { border-left: 1px solid var(--rivet); }
+table.powers { width: 100%; border-collapse: collapse; }
+table.powers th, table.powers td { padding: .55rem .3rem; border-bottom: 1px solid var(--plate); vertical-align: middle; }
+table.powers thead th { font-size: .8rem; color: var(--haze); text-align: center; }
+table.powers tbody th { text-align: left; font-weight: normal; }
+table.powers tbody th small { display: block; }
+table.powers td { text-align: center; width: 3.6rem; }
+table.powers input { width: 22px; height: 22px; accent-color: var(--signal); }
