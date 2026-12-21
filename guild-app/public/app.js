@@ -577,8 +577,11 @@ async function viewHome() {
 async function viewHelp() {
   const { requests, max } = await api('GET', '/api/help');
   if (state.tab !== 'help') return;
-  const callBtn = h('button', { class: 'call', onclick: openCallSheet },
-    glyph('alarm', 'call-ico'), h('strong', {}, t('call_help')), h('span', {}, t('call_help_sub')));
+  // A real game button (raised, pressable), with what it does written under it.
+  const callBtn = h('div', { class: 'call-wrap' },
+    h('button', { class: 'call', onclick: openCallSheet, 'aria-describedby': 'call-hint' },
+      h('span', { class: 'call-ico' }, glyph('alarm')), h('span', { class: 'call-label' }, t('call_help')), glyph('chevron', 'call-go')),
+    h('p', { class: 'call-hint', id: 'call-hint' }, t('call_help_sub')));
   const list = requests.length
     ? requests.map((r) => {
       const mine = r.user_id === state.me.id;

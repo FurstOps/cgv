@@ -141,6 +141,7 @@ const GLYPHS = {
   hash: 'M5 9h15M4 15h15M10 3 8 21M16 3l-2 18',
   megaphone: 'M3 10v4h3l8 5V5L6 10H3Zm14-1.5a4 4 0 0 1 0 7M6 14l1.5 5h2.5L9 14.5',
   pin: 'M9 3h6l-1 5 3.5 4h-11L10 8 9 3Zm3 9v9',
+  chevron: 'M9 5l7 7-7 7',
 };
 export function glyph(name, cls = '') {
   return svg('svg', { viewBox: '0 0 24 24', class: `glyph g-${name} ${cls}`.trim(), 'aria-hidden': 'true' }, svg('path', { d: GLYPHS[name] || '' }));
