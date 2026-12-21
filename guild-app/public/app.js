@@ -1853,7 +1853,7 @@ async function viewGuildMain(nav) {
   // Removing an officer stays with the leader, whatever the powers say.
   const canDrop = (role) => role !== 'leader' && (role === 'member' ? can('departures') : state.me.role === 'leader');
 
-  // Someone took a member's account with their code, or they forgot their password: a new 1-hour code.
+  // Someone took a member's account with their code, or they forgot their password: a new 24-hour code.
   const canReset = (m) => can('recruit') && (m.id === state.me.id || m.role === 'member' || (m.role === 'officer' && state.me.role === 'leader'));
   const resetAccess = (m) => act(async () => {
     if (!confirm(t('reset_confirm', { name: m.username }))) return;
@@ -1876,7 +1876,23 @@ async function viewGuildMain(nav) {
   const inRoster = new Set(roster.filter((r) => r.account).map((r) => r.account.id));
   const topPower = Math.max(1, ...roster.map((r) => r.power || 0));
   const editRow = can('roster') || can('departures');
-  const rosterRow = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
+  // One tap gives a player on the in-game list their code: a first code, or a new one if they already have an account.
+  const codeFor = (r) => {
+    if (!can('recruit')) return false;
+    if (!r.account) return true;
+    const m = members.find((x) => x.id === r.account.id);
+    return !!m && m.status === 'active' && canReset(m);
+  };
+  const rosterCode = (r) => act(async () => {
+    if (r.account && !confirm(t('reset_confirm', { name: r.account.username }))) return;
+    openRecruitSheet(await api('POST', `/api/roster/${r.id}/code`));
+    renderTab();
+  });
+  const rosterRow = (r) => codeFor(r)
+    ? h('div', { class: 'row' }, h('div', { class: 'grow' }, rosterLine(r)),
+      h('button', { class: 'btn', type: 'button', onclick: rosterCode(r) }, t('code_btn')))
+    : rosterLine(r);
+  const rosterLine = (r) => h(editRow ? 'button' : 'div', { class: 'row roster-row', type: editRow ? 'button' : null, onclick: editRow ? () => openRosterSheet(r, canDrop(r.account ? (members.find((m) => m.id === r.account.id)?.role || 'member') : 'member')) : null },
     avatar(r.name, { role: r.game_role }),
     h('span', { class: `grow role-${r.game_role}` }, r.name, h('small', { class: 'muted' }, `${t(`role_${r.game_role}`)} · ${t('lv', { n: r.level || '?' })}`),
       meter(r.power || 0, topPower, { tone: 'gold', label: t('power') })),
@@ -2042,7 +2058,7 @@ function openRecruitSheet(existing) {
     const wrap = h('div');
     const form = h('form', { onsubmit: act(async (e) => {
       const name = new FormData(e.target).get('name');
-      const inv = await api('POST', '/api/invites', { name, hours: 1 });
+      const inv = await api('POST', '/api/invites', { name });
       wrap.replaceChildren(...showCode(close, inv));
       renderTab();
     }) },
